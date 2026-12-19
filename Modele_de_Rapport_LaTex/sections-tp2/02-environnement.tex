@@ -1,0 +1,62 @@
+%========================================================================================
+\section{Environnement et versions}
+\label{sec:environnement}
+%========================================================================================
+
+\subsection{Versions retenues}
+
+Le tableau~\ref{tab:versions-front} donne les versions installées dans \code{frontend/} le 25 novembre 2026. Le fichier \code{package-lock.json} les fige, et la CI les réinstalle avec \code{npm ci}. Nous avons pris la dernière version stable de chaque outil, puis nous avons vérifié qu'elles marchaient toutes ensemble.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Versions du front-end.}
+  \label{tab:versions-front}
+  \begin{tabularx}{\linewidth}{@{}l l X@{}}
+    \toprule
+    \textbf{Composant} & \textbf{Version} & \textbf{Rôle} \\
+    \midrule
+    Node.js & 26.13 (LTS) & Exécution de Next.js, en local, dans la CI et sur Vercel \\
+    Next.js & 16.4.6 & Cadriciel React, App Router, Turbopack~\cite{nextjs,nextjs164} \\
+    React & 19.3.1 & Bibliothèque d'interface~\cite{react} \\
+    TypeScript & 7.0.2 et 6.0.2 & Typage strict (voir plus bas)~\cite{typescript,typescript7} \\
+    Tailwind CSS & 4.3.5 & Styles, configurés dans le CSS~\cite{tailwind} \\
+    shadcn/ui & CLI 4.23 & Composants copiés dans \code{components/ui/}, variante Radix~\cite{shadcn} \\
+    Radix UI, Sonner & 1.8.1, 2.0.8 & Primitives accessibles des composants, toasts \\
+    Zod & 4.6.7 & Schémas de validation~\cite{zod} \\
+    React Hook Form & 7.92.0 & État des formulaires, avec \code{@hookform/resolvers} 7.0.8~\cite{reacthookform} \\
+    supabase-js & 2.119.2 & Envoi des images dans Supabase Storage~\cite{supabasekeys} \\
+    \midrule
+    Vitest & 5.1.1 & Tests unitaires et de composants~\cite{vitest} \\
+    React Testing Library & 16.3.3 & Rendu et interactions, avec user-event 14.6 et jest-dom 8.0~\cite{testinglibrary} \\
+    MSW & 3.0.7 & Simulation de l'API Django et de Supabase~\cite{msw} \\
+    jsdom & 31.0.1 & Navigateur simulé pour Vitest \\
+    Playwright & 1.65.1 & Parcours de bout en bout dans un vrai navigateur~\cite{playwright} \\
+    ESLint, Prettier & 10.15, 3.10 & Analyse statique et format du code \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Le back-end garde la pile du TP1, mise à jour par Dependabot : Python 3.14, Django 5.2.19 LTS~\cite{django}, Django REST Framework 3.18.3, SimpleJWT 5.5.1~\cite{simplejwt}, Graphene-Django 3.2.3, Gunicorn 27.0.1 et PostgreSQL 18.
+
+Nous avons travaillé sous Windows 11, avec VS Code et PowerShell. Le projet a été créé en ligne de commande avec \code{create-next-app} (options \code{--ts}, \code{--tailwind}, \code{--app}, \code{--src-dir} et \code{--no-cache-components}), puis avec \code{shadcn init -b radix}.
+
+\subsection{Écarts avec les versions du plan}
+
+Notre plan prévoyait TypeScript 5.9. Nous avons finalement pris TypeScript 7.0, réécrit en code natif, qui vérifie les types beaucoup plus vite. Il y a une incompatibilité. TypeScript 7 n'a pas encore d'API de programmation, et \code{typescript-eslint} 8.73 n'accepte que TypeScript 6.0 au plus. Le paquet \code{typescript} est donc un alias vers TypeScript 6.0.2. ESLint et \code{next build} l'utilisent. La commande \code{npm run typecheck} lance TypeScript 7.0.2, installé sous le nom \code{typescript7}. Les deux versions lisent le même \code{tsconfig.json}, en mode \code{strict}, et la CI lance les deux. Dependabot ne propose pas de version majeure de l'alias, pour ne pas casser ESLint.
+
+Nous avons aussi gardé ESLint 10, alors que \code{eslint-config-next} s'arrête à ESLint~9. Notre \code{eslint.config.mjs} assemble donc lui-même le module de Next.js, les règles des hooks React, \code{typescript-eslint} et les règles d'accessibilité.
+
+Côté back-end, Dependabot a proposé Django 6.1 le 22 novembre 2026. Nous l'avons essayé, puis nous sommes revenus à Django 5.2.19 LTS le soir même. Django 6.1 n'est pas une version LTS, et SimpleJWT, Graphene-Django et drf-spectacular ne déclarent pas encore le supporter.
+
+\subsection{Nouveautés de Next.js 16 que nous avons suivies}
+
+Plusieurs API ont changé depuis les tutoriels que nous avions lus. Nous avons utilisé leur nouvelle forme.
+\begin{itemize}
+  \item Le fichier \code{middleware.ts} s'appelle maintenant \code{proxy.ts}, et sa fonction \code{proxy()}~\cite{nextjsproxy}.
+  \item \code{cookies()}, \code{headers()}, \code{params} et \code{searchParams} sont asynchrones. Chaque page les lit avec \code{await}.
+  \item Un fichier \code{error.tsx} reçoit une fonction \code{retry()}, qui relance le rendu du segment.
+  \item \code{revalidateTag()} demande maintenant deux arguments. Nous ne l'utilisons pas, car \code{revalidatePath()} suffit à nos mutations.
+  \item Cache Components est activé par défaut depuis Next.js 16.4. Nous l'avons désactivé à la création (\code{--no-cache-components}), car chaque lecture de cookie aurait dû être sous \code{Suspense}. Le modèle classique correspond mieux au vocabulaire SSR, CSR et hybride du cours.
+  \item \code{next build} ne lance plus ESLint. Le lint est donc une étape à part, dans \code{npm run lint} et dans la CI.
+\end{itemize}

@@ -1,0 +1,75 @@
+%========================================================================================
+\section{Organisation du projet Next.js}
+\label{sec:organisation}
+%========================================================================================
+
+\subsection{Arborescence}
+
+Le front-end vit dans le dossier \code{frontend/} du dépôt du TP1. Nous gardons ainsi une seule CI, et une pull request peut toucher les deux côtés à la fois. L'extrait~\ref{lst:arbo-front} montre l'organisation du dossier \code{src/}.
+
+\begin{lstlisting}[language={},caption={Arborescence du front-end (simplifiée).},label={lst:arbo-front}]
+frontend/
+|-- src/
+|   |-- app/                  routes de l'App Router
+|   |   |-- layout.tsx page.tsx not-found.tsx error.tsx global-error.tsx
+|   |   |-- (auth)/           login/, register/ : pages publiques, layout centré
+|   |   |-- (app)/            pages protégées : en-tête, navigation, loading.tsx, error.tsx
+|   |   |   |-- dashboard/
+|   |   |   `-- trips/        page.tsx, new/, [tripId]/ (edit/, destinations/...)
+|   |   `-- api/              Route Handlers : auth/expire, destinations/[id]/weather
+|   |-- actions/              Server Actions : auth, trips, destinations, activities, upload
+|   |-- components/
+|   |   |-- ui/               composants shadcn/ui (générés, jamais modifiés à la main)
+|   |   |-- layout/ feedback/ forms/
+|   |   `-- auth/ dashboard/ trips/ destinations/ activities/ enrichment/ upload/
+|   |-- lib/
+|   |   |-- api/              django.ts, graphql.ts, trips.ts, itinerary.ts, mappers.ts...
+|   |   |-- auth/             session.ts, cookies.ts, config.ts, redirect.ts
+|   |   |-- supabase/         server.ts (clé secrète), images.ts
+|   |   |-- validation/       schémas Zod : auth, trip, destination, activity, image
+|   |   `-- errors.ts format.ts dates.ts decimal.ts ...
+|   |-- types/                api.ts (REST), graphql.ts, actions.ts
+|   `-- proxy.ts              protection des routes et rafraîchissement du jeton
+|-- tests/                    Vitest : setup.ts, msw/, mocks/, un dossier par domaine
+|-- e2e/                      Playwright : parcours.spec.ts, production.spec.ts
+|-- next.config.ts vitest.config.mts playwright.config.ts eslint.config.mjs
+`-- .env.example              noms des variables, sans valeurs
+\end{lstlisting}
+
+Les composants métier sont rangés par domaine, comme les applications Django du TP1. Les dossiers \code{layout/}, \code{feedback/} et \code{forms/} contiennent les pièces partagées par toutes les pages. Ce sont l'en-tête, le fil d'Ariane, les états vides et d'erreur, les squelettes et les champs de formulaire. Aucun bloc d'interface n'est copié d'une page à l'autre.
+
+\subsection{Une seule porte vers Django}
+
+Seul le dossier \code{src/lib/api/} appelle Django. \code{django.ts} contient \code{djangoFetch()}, pour REST, et \code{graphql.ts} contient \code{gqlFetch()}, pour GraphQL. Les deux partagent \code{djangoRequest()}, qui ajoute le jeton, l'en-tête \code{X-Request-ID}, le slash final des routes DRF et un délai de 15~secondes. Les autres modules (\code{trips.ts}, \code{itinerary.ts}, \code{dashboard.ts}\ldots) donnent une fonction typée par opération, par exemple \code{listTrips()} ou \code{createActivity()}.
+
+Ces modules commencent par \code{import "server-only"}. Si un Client Component en importait un, le build échouerait. Une règle ESLint (\code{no-restricted-syntax}) interdit aussi de lire \code{process.env.DJANGO_API_URL} hors de \code{lib/api/}, et \code{process.env.SUPABASE_SECRET_KEY} hors de \code{lib/supabase/}. La CI échoue dès le premier avertissement d'ESLint, donc ces règles sont toujours appliquées.
+
+\subsection{Types}
+
+Nous avons écrit les types à la main, d'après les serializers et le schéma GraphQL de Django. \code{types/api.ts} décrit les réponses REST (\code{Trip}, \code{TripDetail}, \code{Destination}, \code{Activity}, \code{User}, \code{Paginated<T>}, l'enveloppe d'erreur), et \code{types/graphql.ts} les documents GraphQL avec leurs variables. Un test compare chaque document GraphQL au fichier \code{frontend/schema.graphql}, généré par \code{manage.py graphql_schema}. Un champ renommé dans Django fait donc échouer les tests.
+
+Les deux API n'ont pas tout à fait le même format. GraphQL renvoie les énumérations en majuscules (\code{PLANNED}, \code{CULTURE}) et les identifiants en chaînes, alors que REST renvoie des minuscules et des entiers. \code{lib/api/mappers.ts} fait la conversion dans les deux sens. Les montants restent des chaînes décimales (\code{"4200.00"}). Nous les formatons avec \code{Intl.NumberFormat("fr-CA")}, Le budget restant vient de Django (\code{GET /api/trips/{id}/stats/}). Le seul calcul fait par le front-end, le coût des activités d'une journée ou d'une destination, passe par \code{lib/decimal.ts}, en centimes entiers, jamais en nombres flottants.
+
+\subsection{Configuration}
+
+Le tableau~\ref{tab:env-front} liste les variables du front-end. Leurs noms sont dans \code{frontend/.env.example}, et leurs valeurs dans \code{.env.local}, que Git ignore. Le fichier \code{.gitignore} créé par Next.js ignore \code{.env*}, donc nous avons ajouté la ligne \code{!.env.example} pour que le modèle reste dans le dépôt.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Variables d'environnement du front-end.}
+  \label{tab:env-front}
+  \begin{tabularx}{\linewidth}{@{}l l X@{}}
+    \toprule
+    \textbf{Variable} & \textbf{Visible par} & \textbf{Rôle} \\
+    \midrule
+    \code{DJANGO_API_URL} & serveur & Adresse de l'API Django, sans \code{/} final \\
+    \code{SUPABASE_URL} & serveur & Projet Supabase. Sert aussi à la liste des images permises par \code{next/image} \\
+    \code{SUPABASE_SECRET_KEY} & serveur & Clé secrète \code{sb_secret_}, jamais préfixée \code{NEXT_PUBLIC_} \\
+    \code{SUPABASE_BUCKET} & serveur & Bucket des images, \code{travelhub-images} \\
+    \code{NEXT_PUBLIC_SITE_URL} & navigateur & Adresse du site, pour \code{metadataBase} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\code{DJANGO_API_URL} et \code{NEXT_PUBLIC_SITE_URL} sont vérifiées à la lecture. Une valeur qui n'est pas une adresse complète donne un message clair, au lieu d'un \code{TypeError: Invalid URL} au milieu du rendu. Nous avons eu le cas au premier déploiement, quand la valeur de \code{ALLOWED_HOSTS} avait été collée dans \code{DJANGO_API_URL} sur Vercel.

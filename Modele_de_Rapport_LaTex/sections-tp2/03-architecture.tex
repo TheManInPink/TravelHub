@@ -1,0 +1,101 @@
+%========================================================================================
+\section{Architecture}
+\label{sec:architecture}
+%========================================================================================
+
+\subsection{Vue d'ensemble}
+
+Le navigateur ne parle qu'à Next.js. Le serveur Next.js joue le rôle de BFF (\emph{backend for frontend}), comme le décrit la documentation de Next.js~\cite{nextjsbff}. Il garde les jetons JWT dans des cookies \code{httpOnly}, et c'est lui qui appelle Django, de serveur à serveur. Django reste le seul à parler à PostgreSQL, à Open-Meteo et à Countries. La figure~\ref{fig:architecture} montre les cinq parties de l'application en ligne.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+      boite/.style={draw, rounded corners=2pt, fill=white, align=center, font=\scriptsize,
+        text width=#1, minimum height=0.95cm, inner sep=3pt},
+      boite/.default=2.9cm,
+      groupe/.style={draw, thick, rounded corners=4pt, fill=black!5, inner xsep=7pt,
+        inner ysep=13pt},
+      titre/.style={font=\scriptsize\bfseries, anchor=north west, inner sep=3pt},
+      lien/.style={font=\scriptsize, align=left, inner sep=3pt},
+      base/.style={draw, cylinder, shape border rotate=90, aspect=0.18, align=center,
+        font=\scriptsize, minimum width=2.8cm, minimum height=1.25cm, fill=white},
+    ]
+    % Navigateur
+    \node[boite=6.2cm] (nav) at (0,0) {\textbf{Navigateur}\\ aucun jeton lisible en JavaScript};
+
+    % Vercel
+    \node[boite] (proxy)   at (-5.0,-3.0) {\texttt{proxy.ts}\\ garde des pages, jeton};
+    \node[boite] (rsc)     at (-1.67,-3.0) {Server Components\\ SSR et streaming};
+    \node[boite] (actions) at (1.67,-3.0) {Server Actions\\ mutations, image};
+    \node[boite] (route)   at (5.0,-3.0) {Route Handlers\\ météo, fin de session};
+    \begin{scope}[on background layer]
+      \node[groupe, fit=(proxy)(rsc)(actions)(route)] (vercel) {};
+    \end{scope}
+    \node[titre] at (vercel.north west) {Vercel : Next.js 16 (BFF), région iad1};
+
+    % Render
+    \node[boite=3.1cm] (rest) at (-4.6,-6.4) {REST \texttt{/api/}\\ auth, voyages, météo};
+    \node[boite=3.1cm] (gql)  at (-1.15,-6.4) {GraphQL \texttt{/graphql/}\\ destinations, activités};
+    \begin{scope}[on background layer]
+      \node[groupe, fit=(rest)(gql)] (render) {};
+    \end{scope}
+    \node[titre] at (render.north west) {Render : API Django 5.2 (Docker)};
+
+    % Supabase
+    \node[boite=3.7cm] (supa) at (4.55,-6.4) {\textbf{Supabase Storage}\\ bucket public \texttt{travelhub-images}};
+
+    % Neon et services externes
+    \node[base] (neon) at (-4.6,-9.5) {\textbf{Neon}\\ PostgreSQL 18};
+    \node[boite=3.1cm] (ext) at (-1.15,-9.5) {Open-Meteo\\ Countries GraphQL};
+    \node[note, text width=4.2cm, align=left] at (4.55,-9.5)
+      {Toutes les flèches sont en HTTPS. Elles vont de l'appelant vers l'appelé. Les images
+       arrivent au navigateur par l'optimiseur \texttt{next/image} de Vercel.};
+
+    % Appels
+    \draw[rel] (nav.south) -- node[lien, right] {cookies \texttt{th\_access} et \texttt{th\_refresh}\\ (\texttt{httpOnly}, \texttt{Secure}, \texttt{SameSite=Lax})} (vercel.north);
+    \draw[rel] (vercel.south -| render.north) -- node[lien, right] {JWT dans l'en-tête\\ \texttt{Authorization: Bearer}} (render.north);
+    \draw[rel] (vercel.south -| supa.north) -- node[lien, left] {clé secrète\\ (serveur seulement)} (supa.north);
+    \draw[rel] (render.south -| neon.north) -- node[lien, right] {SQL, TLS} (neon.north);
+    \draw[rel] (render.south -| ext.north) -- node[lien, right] {REST, GraphQL} (ext.north);
+  \end{tikzpicture}
+  \caption{Architecture de la version en ligne. Le navigateur n'appelle que Vercel. Le serveur Next.js appelle Django avec le jeton lu dans les cookies, et Supabase avec la clé secrète.}
+  \label{fig:architecture}
+\end{figure}
+
+\subsection{Rôle de chaque service}
+
+Le tableau~\ref{tab:services} résume ce que fait chaque service. Les quatre hébergeurs ont un plan gratuit, et nous les avons tous placés dans l'est des États-Unis, près de Washington. Les appels entre eux restent donc courts.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Services de la version en ligne.}
+  \label{tab:services}
+  \begin{tabularx}{\linewidth}{@{}l l X@{}}
+    \toprule
+    \textbf{Service} & \textbf{Plan} & \textbf{Rôle} \\
+    \midrule
+    Vercel & Hobby & Next.js : pages, Server Actions, Route Handlers, optimisation des images~\cite{vercelenv} \\
+    Render & Free & API Django dans l'image Docker du TP1, avec Gunicorn~\cite{renderfree} \\
+    Neon & Free & PostgreSQL 18, la base de Django~\cite{neon} \\
+    Supabase & Free & Stockage des images de couverture, rien d'autre~\cite{supabasebuckets} \\
+    Open-Meteo, Countries & Publics & Météo et fiche pays, appelés seulement par Django \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Pourquoi un BFF}
+
+Nous aurions pu appeler Django directement depuis le navigateur, avec le jeton dans le \code{localStorage}. Nous avons préféré le BFF pour quatre raisons.
+
+D'abord, les jetons restent hors de portée de JavaScript. Une faille XSS ne peut pas les lire, alors qu'elle peut lire tout le \code{localStorage}~\cite{owasphtml5}. Ensuite, les Server Components lisent les cookies de la requête, mais ils n'ont pas accès au \code{localStorage} du navigateur. Avec des cookies, une page protégée peut donc être rendue au serveur, déjà remplie.
+
+La troisième raison est le domaine. Le navigateur ne voit que \code{travelhub-uqar.vercel.app}. Nos cookies sont donc des cookies du site lui-même, jamais des cookies tiers, que les navigateurs bloquent de plus en plus. Il n'y a pas non plus de requête d'une origine vers une autre, donc pas de CORS à régler pour le navigateur.
+
+Enfin, les secrets restent sur le serveur. La clé secrète de Supabase et l'adresse de Django ne sont lues que par le serveur Next.js. Le prix à payer est un saut de plus. Chaque donnée passe par Vercel avant d'arriver au navigateur, ce qui ajoute quelques millisecondes, car Vercel et Render sont dans la même région.
+
+\subsection{Parcours d'une page et d'une mutation}
+
+Quand l'utilisateur ouvre \code{/trips/62}, le proxy regarde d'abord ses cookies (section~\ref{sec:auth}). La page est ensuite rendue au serveur. Elle vérifie la session avec \code{GET /api/auth/me/}, puis elle lit le voyage avec \code{GET /api/trips/62/}. Le HTML arrive au navigateur en streaming, avec le squelette de \code{loading.tsx} en premier.
+
+Une modification suit le chemin inverse. Le formulaire valide les champs dans le navigateur avec Zod, puis il appelle une Server Action. L'action revalide les mêmes champs sur le serveur et envoie la requête à Django. En cas de succès, elle appelle \code{revalidatePath()}, et Next.js renvoie la page à jour sans rechargement complet. En cas d'erreur, elle renvoie les messages de Django, que le formulaire affiche sous les bons champs (section~\ref{sec:validation}).

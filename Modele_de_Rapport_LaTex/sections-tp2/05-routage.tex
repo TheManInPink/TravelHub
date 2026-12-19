@@ -1,0 +1,91 @@
+%========================================================================================
+\section{Routage et navigation}
+\label{sec:routage}
+%========================================================================================
+
+\subsection{Routes de l'application}
+
+Nous utilisons l'App Router de Next.js. Chaque dossier de \code{src/app/} est un segment d'adresse, et le fichier \code{page.tsx} d'un dossier est la page de cette adresse. Le tableau~\ref{tab:routes} donne toutes les routes.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Routes du front-end.}
+  \label{tab:routes}
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{6.4cm} X@{}}
+    \toprule
+    \textbf{Adresse} & \textbf{Contenu} \\
+    \midrule
+    \code{/} & Accueil public, avec les liens de connexion et d'inscription \\
+    \code{/login}, \code{/register} & Connexion et inscription (groupe \code{(auth)}) \\
+    \code{/dashboard} & Tableau de bord : voyage en cours, prochains voyages, chiffres du prochain voyage \\
+    \code{/trips} & Liste des voyages, avec \code{?status=}, \code{?search=}, \code{?ordering=} et \code{?page=} \\
+    \code{/trips/new} & Création d'un voyage \\
+    \code{/trips/[tripId]} & Détail d'un voyage, image de couverture et itinéraire \\
+    \code{/trips/[tripId]/edit} & Modification d'un voyage \\
+    \code{/trips/[tripId]/destinations/new} & Ajout d'une destination \\
+    \code{/trips/[tripId]/destinations/[destinationId]} & Destination : activités par jour, fiche pays et météo \\
+    \code{/trips/[tripId]/destinations/[destinationId]/edit} & Modification d'une destination \\
+    \midrule
+    \code{/api/auth/expire} & Route Handler : supprime les cookies d'une session refusée, puis renvoie vers \code{/login} \\
+    \code{/api/destinations/[destinationId]/weather} & Route Handler : météo d'une destination, pour le navigateur \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Les activités n'ont pas de route à elles. On les ajoute et on les modifie dans un dialogue, sur la page de leur destination. La hiérarchie voyage, destination, activité se lit donc directement dans l'adresse.
+
+\subsection{Groupes de routes et layouts}
+
+Les dossiers entre parenthèses, \code{(auth)} et \code{(app)}, sont des groupes de routes. Ils n'apparaissent pas dans l'adresse, mais chacun a son propre layout. Le layout de \code{(auth)} centre une carte au milieu de l'écran, sans menu. Celui de \code{(app)} ajoute l'en-tête, la navigation et le menu du compte. Il ajoute aussi un lien d'évitement, \og{}Aller au contenu\fg{}, qui est le premier arrêt de la touche Tab.
+
+Le layout de \code{(app)} n'attend pas Django. Le menu du compte charge l'utilisateur sous \code{Suspense}, avec un squelette à sa place en attendant. La vérification de la session ne se fait pas dans ce layout. Next.js ne réexécute pas un layout à chaque navigation, donc chaque page protégée appelle elle-même \code{verifySession()} (section~\ref{sec:auth}).
+
+\subsection{Routes dynamiques}
+
+\code{[tripId]} et \code{[destinationId]} sont des segments dynamiques. Depuis Next.js~15, la page les reçoit dans une promesse \code{params}, qu'elle lit avec \code{await}. Les types \code{PageProps<"/trips/[tripId]">} sont générés par \code{next typegen}. Une faute dans le nom d'un paramètre est donc une erreur de compilation. Un identifiant qui n'est pas un entier positif, comme \code{/trips/abc}, donne la page 404 tout de suite, sans appel à Django.
+
+\subsection{États de chargement, d'erreur et d'absence}
+
+Next.js associe des fichiers spéciaux à chaque segment. Nous en utilisons quatre.
+\begin{itemize}
+  \item \code{loading.tsx} (groupe \code{(app)} et \code{[tripId]}) affiche un squelette pendant que la page attend Django. Next.js l'enveloppe lui-même dans un \code{Suspense}.
+  \item \code{error.tsx} (racine et groupe \code{(app)}) attrape une erreur imprévue et propose un bouton Réessayer, branché sur \code{retry()}. \code{global-error.tsx} remplace tout le document si le layout racine échoue.
+  \item \code{not-found.tsx} (racine, voyage et destination) s'affiche après \code{notFound()}, par exemple quand Django répond 404.
+  \item Les erreurs attendues (délai dépassé au réveil de Render, 429, 503) sont traitées dans la page elle-même, avec le composant \code{ErrorState}. En production, \code{error.tsx} ne reçoit qu'un message générique. La page peut, elle, montrer le vrai message et la référence de l'erreur.
+\end{itemize}
+
+Chaque liste a ses trois états. Pendant le chargement, elle montre un squelette. Une liste vide montre le composant \code{EmptyState} avec une action. Sans aucun voyage, c'est le bouton \og{}Nouveau voyage\fg{}. Avec des filtres qui ne trouvent rien, c'est \og{}Effacer les filtres\fg{}. En cas d'erreur, \code{ErrorState} affiche le message et un bouton Réessayer.
+
+\subsection{Navigation}
+
+On parcourt toute l'application par des liens, sans taper d'adresse. L'en-tête donne trois liens, \og{}Tableau de bord\fg{}, \og{}Mes voyages\fg{} et \og{}Nouveau voyage\fg{}. Le lien de la page courante porte \code{aria-current="page"}. Sous 768~pixels, ces liens passent dans un panneau latéral (composant \code{Sheet} de shadcn/ui), qui s'ouvre avec un bouton. Une carte de voyage mène au voyage, l'itinéraire mène à chaque destination, et un fil d'Ariane (\og{}Mes voyages > Automne à Paris > Paris\fg{}) permet de remonter.
+
+La figure~\ref{fig:voyages} montre la liste des voyages sur un ordinateur et sur un téléphone. Sur le téléphone, les filtres passent les uns sous les autres, et les cartes prennent toute la largeur.
+
+% Deux captures côte à côte. Comme \capture, un cadre remplace une image absente.
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[b]{0.71\linewidth}
+    \centering
+    \IfFileExists{figures/voyages-bureau.png}{%
+      \fbox{\includegraphics[width=\dimexpr\linewidth-2\fboxrule-2\fboxsep\relax]{figures/voyages-bureau.png}}%
+    }{%
+      \fbox{\parbox[c][5cm][c]{\dimexpr\linewidth-2\fboxrule-2\fboxsep\relax}{\centering\small
+        Capture à insérer :\\[2pt] \texttt{figures/voyages-bureau.png}}}%
+    }
+  \end{minipage}\hfill
+  \begin{minipage}[b]{0.255\linewidth}
+    \centering
+    \IfFileExists{figures/voyages-mobile.png}{%
+      \fbox{\includegraphics[width=\dimexpr\linewidth-2\fboxrule-2\fboxsep\relax]{figures/voyages-mobile.png}}%
+    }{%
+      \fbox{\parbox[c][5cm][c]{\dimexpr\linewidth-2\fboxrule-2\fboxsep\relax}{\centering\small
+        Capture à insérer :\\[2pt] \code{figures/voyages-mobile.png}}}%
+    }
+  \end{minipage}
+  \caption{Liste des voyages d'\texttt{alice}, à 1280~pixels de large (à gauche) et à 360~pixels (à droite). Sur le téléphone, les liens de navigation sont dans le menu ouvert par le bouton en haut à gauche.}
+  \label{fig:voyages}
+\end{figure}
+
+Les filtres de la liste des voyages sont écrits dans l'adresse, par exemple \code{/trips?status=planned&page=2}. Une liste filtrée peut donc être partagée ou mise en favori, et le bouton Précédent du navigateur revient au filtre d'avant. La page lit ces paramètres dans \code{searchParams} et ignore une valeur inconnue, car Django ignorerait aussi un filtre qu'il ne connaît pas, sans le dire.

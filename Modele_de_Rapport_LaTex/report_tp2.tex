@@ -1,0 +1,84 @@
+\documentclass[12pt,twoside,letterpaper]{article}
+%NOTE: This report format is
+
+\newcommand{\reporttitle}{{\huge \textsc{Rapport} \\ \vspace{0.5cm} {\Large Travail Pratique 2 : TravelHub, front-end}}}
+
+\newcommand{\reportauthorOne}{Ibrahim Soumaila Cissé}
+\newcommand{\reportauthorTwo}{Johan Mintsa Mi-Toung}
+% \newcommand{\cidOne}{your id number}
+\newcommand{\reportProfessor}{Yacine Yaddaden, Ph. D.}
+% \newcommand{\cidTwo}{your id number}
+\newcommand{\reporttype}{Coursework}
+\bibliographystyle{plain}
+
+% Codage T1 : césure du français, guillemets et soulignés dans le code.
+\usepackage[T1]{fontenc}
+
+% include files that load packages and define macros
+\input{includes} % various packages needed for maths etc.
+
+% Paquets et macros du contenu (listings, TikZ, tableaux, captures) ;
+% la mise en page du modèle n'est pas modifiée.
+\input{ajouts}
+
+% Ajouts propres au rapport du TP2. ajouts.tex reste celui du TP1.
+% fit et backgrounds : cadres autour d'un groupe de nœuds dans le schéma d'architecture.
+% shapes.geometric : cylindre de la base de données.
+\usetikzlibrary{fit,backgrounds,shapes.geometric}
+
+% Extraits TypeScript et TSX du front-end.
+\lstdefinelanguage{typescript}{
+  morekeywords={const,let,function,async,await,return,export,import,from,type,interface,
+    if,else,try,catch,throw,new,true,false,null,undefined,default,satisfies,extends,for,of},
+  sensitive=true,
+  morecomment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  morestring=[b]",
+  morestring=[b]`,
+}
+
+% Section du rapport du TP2 (dossier sections-tp2/). Tant que le fichier n'existe pas, un
+% cadre le signale dans le PDF, et une ligne « Section a ecrire » dans le journal, que
+% scripts/build-report.ps1 affiche. Le rapport compile donc à chaque étape de rédaction.
+\newcommand{\sectiontp}[1]{%
+  \IfFileExists{sections-tp2/#1.tex}{\input{sections-tp2/#1}}{%
+    \typeout{Section a ecrire : sections-tp2/#1.tex}%
+    \par\noindent\fbox{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{\centering\small
+      Section à écrire :\\[2pt] \texttt{sections-tp2/#1.tex}}}\par\bigskip}}
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{document}
+% front page
+\input{titlepage}
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%% table of content
+%If a table of content is needed, simply uncomment the following lines
+\tableofcontents
+\newpage
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%% Main document
+\sectiontp{01-introduction}
+\sectiontp{02-environnement}
+\sectiontp{03-architecture}
+\sectiontp{04-organisation}
+\sectiontp{05-routage}
+\sectiontp{06-composants}
+\sectiontp{07-rendu}
+\sectiontp{08-rest-graphql}
+\sectiontp{09-authentification}
+\sectiontp{10-validation}
+\sectiontp{11-supabase}
+\sectiontp{12-tests}
+\sectiontp{13-deploiement}
+\sectiontp{14-corrections-backend}
+\sectiontp{15-collaboration}
+\sectiontp{16-conclusion}
+
+\newpage
+\bibliography{report_tp2}
+
+
+\end{document}
