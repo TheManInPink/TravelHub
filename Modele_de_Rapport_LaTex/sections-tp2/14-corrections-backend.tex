@@ -1,0 +1,35 @@
+%========================================================================================
+\section{Corrections du back-end du TP1}
+\label{sec:corrections}
+%========================================================================================
+
+Le back-end du TP1 couvrait déjà presque tout ce dont l'interface avait besoin. Le CRUD des voyages, la query et les mutations GraphQL demandées, la météo et la fiche pays existaient. Il manquait quelques champs et quelques réglages pour la production. Nous les avons ajoutés dans de petites pull requests, avec leurs tests. La suite pytest est passée de 724 à 797 tests. Le tableau~\ref{tab:corrections} les résume.
+
+\begin{small}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.2cm} >{\raggedright\arraybackslash}p{\dimexpr\linewidth-4.2cm-2\tabcolsep\relax}@{}}
+  \caption{Modifications du back-end depuis la version \texttt{v1.0}.}
+  \label{tab:corrections} \\
+  \toprule
+  \textbf{Modification} & \textbf{Raison et détail} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \textbf{Modification} & \textbf{Raison et détail} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  Champ \code{cover_image_url} sur \code{Trip} & Le TP1 n'avait aucun champ pour une image. Nouvelle migration \code{0002_trip_cover_image_url}, champ visible en REST et en GraphQL. Django n'accepte qu'une adresse HTTPS de l'hôte \code{SUPABASE_STORAGE_HOST}, sans \code{@}, sans \texttt{\textbackslash} et sans port. Le clonage d'un voyage ne copie pas l'image \\ \addlinespace[3pt]
+  Champ \code{my_role} (REST) et \code{myRole} (GraphQL) & L'interface doit savoir si elle montre les boutons de modification. Le rôle est calculé par \code{Trip.objects.with_role(user)}, en une seule requête SQL pour toute une liste, avec \code{Trip.role_of()} en secours. Le champ est en lecture seule, et un test vérifie qu'on ne peut pas le forger \\ \addlinespace[3pt]
+  CORS & \code{CORS_ALLOWED_ORIGIN_REGEXES} (facultatif, vide en production) pour les prévisualisations, \code{Retry-After} ajouté aux en-têtes exposés, \code{CORS_ALLOW_CREDENTIALS} à \code{False}. Une origine mal écrite fait échouer les contrôles de Django au démarrage \\ \addlinespace[3pt]
+  \code{NUM_PROXIES} et \code{THROTTLE_ANON_RATE} & Derrière le proxy de Render, la limite de requêtes doit lire l'adresse ajoutée par ce proxy. Sinon un client pourrait inventer son adresse dans \code{X-Forwarded-For} \\ \addlinespace[3pt]
+  Gunicorn lit \code{PORT} & Render donne le port d'écoute dans \code{PORT}. Le TP1 écoutait toujours sur 8000 \\ \addlinespace[3pt]
+  \code{SUPABASE_STORAGE_HOST} vérifié au démarrage & Si on y colle l'adresse complète du projet au lieu de l'hôte seul, toutes les images seraient refusées. Django s'arrête donc au démarrage avec un message clair \\ \addlinespace[3pt]
+  Migrations au démarrage du conteneur & Le plan gratuit de Render n'a pas de commande de pré-déploiement. Le \code{CMD} du Dockerfile lance \code{migrate}, puis Gunicorn. Nous avons aussi écrit \code{render.yaml} \\ \addlinespace[3pt]
+  Rafraîchissement d'un compte supprimé & Avec SimpleJWT 5.5.1, rafraîchir le jeton d'un compte supprimé (par exemple après \code{seed_demo --reset}) donnait une erreur 500. Notre \code{TokenRefreshRotateSerializer} répond maintenant 401 \code{no_active_account}, comme pour un compte désactivé \\ \addlinespace[3pt]
+  Django 5.2.19 LTS & Dependabot a proposé Django 6.1. Nous l'avons essayé, puis nous sommes revenus à 5.2 LTS (section~\ref{sec:environnement}). Dependabot ignore désormais les versions majeures de Django \\ \addlinespace[3pt]
+  Docker Compose et Postman & Service \code{frontend} dans un profil de \code{docker-compose.yml}. Collection Postman mise à jour avec les nouveaux champs, et environnement de production \\
+\end{longtable}
+\end{small}
+
+Aucune de ces modifications ne change le comportement attendu par un client du TP1. Les nouveaux champs sont en plus, et les migrations ajoutent seulement des colonnes. Une ancienne image de l'API marche donc encore avec la base, ce qui rend un retour arrière sans risque.

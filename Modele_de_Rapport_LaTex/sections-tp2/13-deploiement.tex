@@ -1,0 +1,82 @@
+%========================================================================================
+\section{Déploiement, CI et exploitation}
+\label{sec:deploiement}
+%========================================================================================
+
+\subsection{Mise en ligne}
+
+Nous avons mis l'application en ligne dès la fin de la première semaine, avec une seule page. Les problèmes de variables d'environnement, d'hôtes autorisés et de cookies sont donc apparus tôt, quand il restait du temps pour les régler. Le tableau~\ref{tab:deploiement} résume la configuration de chaque plateforme.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Configuration des plateformes.}
+  \label{tab:deploiement}
+  \begin{tabularx}{\linewidth}{@{}l X@{}}
+    \toprule
+    \textbf{Plateforme} & \textbf{Configuration} \\
+    \midrule
+    Vercel & Projet \code{travelhub-uqar} relié au dépôt GitHub, avec \code{frontend} comme \emph{Root Directory}. Node.js 26 (\code{engines.node}). Chaque commit de \code{master} part en production, et chaque pull request reçoit une adresse de prévisualisation. Les cinq variables du tableau~\ref{tab:env-front} sont définies pour Production et pour Preview~\cite{vercelenv} \\
+    Render & Service \code{travelhub-uqar-api}, décrit dans \code{render.yaml} (un \emph{Blueprint}~\cite{renderblueprint}). Image Docker du TP1, plan gratuit, région Virginie. Le \code{CMD} du Dockerfile applique les migrations, puis lance Gunicorn. Render attend une réponse 200 de \code{/health/} avant de basculer, et il ne déploie un commit que si la CI est verte (\code{autoDeployTrigger: checksPass}) \\
+    Neon & Projet \code{travelhub}, PostgreSQL 18, région \code{aws-us-east-1}. Django utilise l'adresse directe, avec \code{sslmode=require}. La base s'endort après 5~minutes sans requête~\cite{neonpricing} \\
+    Supabase & Projet \code{travelhub}, bucket public \code{travelhub-images} (section~\ref{sec:supabase}) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\capture{vercel.png}{Projet \texttt{travelhub-uqar} sur Vercel, avec le déploiement de production et son adresse publique.}{fig:vercel}
+
+Un commit qui ne touche que le front-end, la documentation ou le rapport ne redéploie pas l'API. C'est le rôle de \code{buildFilter} dans \code{render.yaml}.
+
+\subsection{CORS et hôtes autorisés}
+
+Sur Render, \code{CORS_ALLOWED_ORIGINS} vaut \code{https://travelhub-uqar.vercel.app}, comme le demande l'énoncé. Il faut pourtant comprendre que ce réglage ne joue presque aucun rôle chez nous. Le CORS est une règle appliquée par les navigateurs, quand une page appelle une autre origine. Dans TravelHub, le navigateur n'appelle que Vercel, et Django est appelé par le serveur Next.js, de serveur à serveur. Un serveur n'applique pas le CORS, donc nos appels marchent quelle que soit cette valeur. Le réglage reste utile en défense en profondeur. Si une page appelait un jour Django depuis le navigateur, seule notre origine serait acceptée. Nous l'avons vérifié avec \code{curl}. Une requête \code{OPTIONS} avec l'origine Vercel reçoit \code{access-control-allow-origin}, alors qu'une autre origine ne le reçoit pas.
+
+\code{ALLOWED_HOSTS} contient l'hôte de Render, \code{travelhub-uqar-api.onrender.com}, et \code{localhost} pour le contrôle de santé du conteneur. Une requête vers un autre nom d'hôte reçoit un 400. Deux autres réglages viennent du fait que tout passe par Vercel. \code{NUM_PROXIES} vaut 1, pour que la limite de requêtes lise l'adresse ajoutée par le proxy de Render et non une adresse inventée par le client. \code{THROTTLE_ANON_RATE} passe à 300 requêtes par heure, car toutes les requêtes anonymes, comme les connexions, arrivent de l'adresse de Vercel.
+
+\subsection{Problèmes rencontrés}
+
+Le premier déploiement a eu son lot de surprises, que le README décrit en détail.
+\begin{itemize}
+  \item Render a refusé le Blueprint, car les chemins de \code{buildFilter} doivent être en ASCII. Nous avons renommé le dossier du rapport \texttt{Modèle\_de\_Rapport\_LaTex} en \code{Modele_de_Rapport_LaTex}.
+  \item La commande de démarrage \code{sh -c "migrate && gunicorn"} échouait avec \og{}not found\fg{}, car Render garde les guillemets. Nous avons mis la commande dans le \code{CMD} du Dockerfile, en forme JSON.
+  \item La valeur de \code{ALLOWED_HOSTS} avait été collée dans \code{DJANGO_API_URL} sur Vercel, et toutes les pages plantaient. \code{djangoFetch()} vérifie maintenant cette adresse et donne un message clair.
+  \item Les prévisualisations n'avaient pas les variables de Supabase, et l'envoi d'images y échouait. Nous les avons ajoutées pour Preview avec la CLI de Vercel.
+\end{itemize}
+
+\subsection{Intégration continue}
+
+Le flux GitHub Actions du TP1 (\code{.github/workflows/ci.yml}) a maintenant quatre tâches, lancées à chaque pull request et à chaque commit de \code{master} (tableau~\ref{tab:ci}). La branche \code{master} est protégée. On ne peut y fusionner que par une pull request, et seulement si \og{}Lint et tests\fg{} et \og{}Front-end\fg{} sont verts.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Tâches de la CI, avec leur durée lors de la fusion de l'étape 13 (25 novembre 2026). Elles tournent en parallèle.}
+  \label{tab:ci}
+  \begin{tabularx}{\linewidth}{@{}l X r@{}}
+    \toprule
+    \textbf{Tâche} & \textbf{Étapes} & \textbf{Durée} \\
+    \midrule
+    Lint et tests & PostgreSQL 18, Ruff, pytest avec un seuil de couverture de 80\,\% & 52~s \\
+    Image Docker & Construction de l'image, \code{docker compose up --wait}, appels à \code{/health/}, \code{/api/docs/} et \code{/api/schema/} & 58~s \\
+    Front-end & \code{npm ci}, ESLint, Prettier, types, Vitest, build de production avec des variables factices & 1~min~25~s \\
+    Parcours E2E & PostgreSQL et Django, Chromium, build de Next.js, test Playwright & 1~min~32~s \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\capture{ci-tp2.png}{Exécutions du flux CI sur GitHub Actions, toutes vertes.}{fig:ci-tp2}
+
+Vercel ajoute sa propre vérification à chaque pull request, avec l'adresse de prévisualisation. Dependabot propose chaque semaine les mises à jour de pip, de npm et des actions GitHub. Nous n'avons pas pris Vercel CI, sorti en bêta en octobre 2026. Il ne lance que des tâches Turborepo et n'accepte pas encore les dépôts publics.
+
+\subsection{Exploitation}
+
+\textbf{Journaux.} Django écrit une ligne JSON par requête, avec son \code{request_id}, dans les journaux de Render (gardés 7~jours). Le serveur Next.js écrit une ligne \code{django_failure} dans les journaux de Vercel (gardés une heure sur le plan Hobby) quand Django ne répond pas ou répond 5xx. La référence affichée à l'utilisateur permet de relier les deux (section~\ref{sec:validation}).
+
+\textbf{Vérifications.} Le script \code{scripts/check-production.ps1} réveille l'API, puis vérifie huit points sans mot de passe. Il contrôle \code{/health/}, une 404 en JSON (donc \code{DEBUG} absent), HSTS, le CORS dans les deux sens, le refus du mot de passe de démonstration du README, les en-têtes de \code{/login} et la redirection de \code{/dashboard} sans cookie. Le 25 novembre 2026, les huit vérifications sont passées.
+
+\textbf{Sommeil des services gratuits.} Render arrête l'API après 15~minutes sans requête et la réveille en une minute environ~\cite{renderfree}. Neon suspend la base après 5~minutes, et Supabase met un projet en pause après 7~jours sans activité. Avant la démonstration et avant la correction, nous réveillons donc les trois services. Nous n'avons pas mis de sonde permanente sur \code{/health/}. Elle empêcherait Neon de s'endormir, et les 100~heures de calcul gratuites du mois seraient épuisées en 16~jours environ.
+
+\textbf{Sauvegardes et retour arrière.} Neon Free ne garde que 6~heures d'historique. Notre vraie sauvegarde est donc une archive \code{pg_dump} faite sur notre poste avec \code{scripts/backup.ps1 -Neon}. Pour la relire dans PostgreSQL 18 ordinaire, \code{restore.ps1} retire des lignes \code{pg_attver} propres à Neon. Vercel et Render permettent de revenir au déploiement précédent en un clic. Le script \code{reset-demo.ps1} recrée les données de démonstration la veille de la démo, après une sauvegarde.
+
+\textbf{Image Docker du front-end.} En bonus, \code{frontend/Dockerfile} construit une image \code{standalone} de Next.js, et le service \code{frontend} de \code{docker compose} lance toute la pile en local, avec Django et PostgreSQL.

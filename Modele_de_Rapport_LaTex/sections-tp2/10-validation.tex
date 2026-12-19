@@ -1,0 +1,70 @@
+%========================================================================================
+\section{Validation et erreurs}
+\label{sec:validation}
+%========================================================================================
+
+\subsection{Un même schéma, vérifié deux fois}
+
+Chaque formulaire a un schéma Zod~\cite{zod} dans \code{src/lib/validation/} (\code{auth}, \code{trip}, \code{destination}, \code{activity} et \code{image}). Le même schéma sert deux fois. Dans le navigateur, React Hook Form~\cite{reacthookform} l'utilise par \code{zodResolver}, et l'erreur s'affiche avant tout envoi. Dans la Server Action, \code{safeParse()} le relance, car n'importe qui peut appeler une Server Action avec des données forgées. Django vérifie enfin une troisième fois, avec ses serializers et ses contraintes. C'est lui qui a le dernier mot.
+
+Nous avons recopié les règles de Django dans les schémas. Un titre fait 200 caractères au plus. Un budget n'est jamais négatif et a au plus deux décimales et huit chiffres avant la virgule. La date de fin ne vient pas avant la date de début. Une destination reste dans les dates de son voyage, et une activité dans celles de son séjour. Un code pays a exactement deux lettres. Les schémas des destinations et des activités sont des fabriques (\code{destinationSchema(trip)}, \code{activitySchema(stay)}), car leurs bornes dépendent du voyage ou du séjour.
+
+\begin{lstlisting}[language=typescript,caption={Règle des dates d'un voyage (\texttt{lib/validation/trip.ts}, extrait).},label={lst:zod}]
+export const tripSchema = z
+  .object({
+    title: z.string().trim().min(1, "Entrez un titre.").max(TITLE_MAX, `Le titre fait ${TITLE_MAX} caractères au plus.`),
+    description: z.string().trim(),
+    ...dates.shape,
+    status: z.enum(TRIP_STATUSES, "Choisissez un statut."),
+    budget,   // chaîne décimale, virgule française acceptée, jamais de nombre flottant
+  })
+  .refine((values) => values.end_date >= values.start_date, {
+    path: ["end_date"],
+    error: "La date de fin doit être postérieure ou égale à la date de début.",
+    // Compare les dates dès qu'elles sont valides, même si un autre champ est en erreur.
+    when: (payload) => dates.safeParse(payload.value).success,
+  });
+\end{lstlisting}
+
+L'option \code{when} de Zod~4 est importante. Sans elle, Zod ne lance pas un \code{refine} sur l'objet tant qu'un autre champ est en erreur. Avec un titre vide, l'utilisateur ne verrait pas l'erreur des dates avant d'avoir corrigé le titre. Avec \code{when}, il voit les deux erreurs en même temps (figure~\ref{fig:formulaire}).
+
+\subsection{Les erreurs du serveur sous le bon champ}
+
+Une Server Action qui échoue renvoie une \code{ActionFailure}, avec un message global et des messages par champ (\code{fieldErrors}). Ils viennent soit de Zod, soit des \code{details} de l'enveloppe de Django. La fonction \code{apiFailure()} fait cette conversion. Pour GraphQL, elle passe aussi les noms de champs en \emph{camelCase}. Dans le navigateur, \code{applyFieldErrors()} donne chaque message à React Hook Form avec \code{setError()} et place le focus sur le premier champ en erreur. L'utilisateur voit donc la règle de Django sous le champ concerné, comme une erreur de Zod.
+
+Chaque message est relié à son champ par \code{aria-describedby}, et le champ porte \code{aria-invalid}. Un lecteur d'écran lit donc l'erreur avec le libellé du champ. La figure~\ref{fig:formulaire} montre le formulaire de création avec des erreurs.
+
+\capture{formulaire-erreurs.png}{Création d'un voyage avec un titre vide et une date de fin avant la date de début. Les messages s'affichent sous les champs, avant tout envoi au serveur.}{fig:formulaire}
+
+\subsection{Un message clair pour chaque erreur}
+
+Les messages de l'interface sont choisis d'après le code de l'erreur, jamais d'après le texte renvoyé par Django. SimpleJWT écrit par exemple ses messages en anglais. La fonction \code{toUserMessage()} de \code{lib/errors.ts} fait ce choix (tableau~\ref{tab:messages}).
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Message affiché pour chaque type d'erreur.}
+  \label{tab:messages}
+  \begin{tabularx}{\linewidth}{@{}l l X@{}}
+    \toprule
+    \textbf{Statut} & \textbf{Code} & \textbf{Message affiché} \\
+    \midrule
+    400 & \code{validation_error} & Le message de Django, et le détail sous chaque champ \\
+    401 & \code{no_active_account} & Nom d'utilisateur ou mot de passe incorrect. \\
+    401 & \code{token_not_valid} & Votre session a expiré. Reconnectez-vous. \\
+    403 & \code{permission_denied} & Vous n'avez pas le droit de faire cette action. \\
+    404 & \code{not_found} & Cet élément est introuvable. Il a peut-être été supprimé. \\
+    429 & \code{throttled} & Trop de requêtes. Réessayez dans 2 minutes. (d'après \code{Retry-After}) \\
+    502 à 504 & \code{external_service_...} & Le service externe (météo ou pays) ne répond pas pour le moment. \\
+    500 & \code{internal_error} & Le serveur a rencontré une erreur. Réessayez plus tard. \\
+    (aucun) & \code{timeout} & Le serveur se réveille, réessayez dans un instant. \\
+    (aucun) & \code{network_error} & Impossible de joindre le serveur. Vérifiez votre connexion, puis réessayez. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Une erreur dans une page s'affiche avec \code{ErrorState}, qui propose un bouton Réessayer. Dans un formulaire, le message global s'affiche au-dessus des champs. Après une action réussie, un toast Sonner confirme le résultat (\og{}Voyage créé.\fg{}).
+
+\subsection{Une référence pour retrouver l'erreur}
+
+Quand l'erreur vient du serveur (5xx, délai dépassé, panne réseau, réponse illisible), le message se termine par une référence, par exemple \og{}Référence : 3f2c\ldots\fg{}. C'est l'identifiant \code{X-Request-ID} que \code{djangoRequest()} envoie à Django. Django l'écrit dans chacune de ses lignes de journal (\code{request_id}) et le renvoie dans sa réponse. Le serveur Next.js écrit la même valeur dans une ligne JSON \code{django_failure}. Avec cette référence, nous retrouvons la requête dans les journaux de Render et de Vercel en une recherche (section~\ref{sec:deploiement}). Les erreurs de l'utilisateur, comme un 400 ou un 404, n'ont pas de référence. Elles ne sont pas non plus journalisées, car elles rempliraient le journal sans rien nous apprendre.

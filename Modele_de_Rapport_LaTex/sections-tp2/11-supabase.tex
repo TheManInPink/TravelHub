@@ -1,0 +1,43 @@
+%========================================================================================
+\section{Images avec Supabase Storage}
+\label{sec:supabase}
+%========================================================================================
+
+\subsection{Le bucket}
+
+Supabase ne sert qu'à garder les images de couverture des voyages. Les comptes, les données et les permissions restent dans Django. Le projet Supabase \code{travelhub} a un seul bucket, \code{travelhub-images}~\cite{supabasebuckets}. Il est public, limité à 4~Mo par fichier et aux types \code{image/jpeg}, \code{image/png} et \code{image/webp} (figure~\ref{fig:supabase}).
+
+Public veut dire que tout le monde peut lire une image dont il connaît l'adresse. Nous l'avons accepté, car une image de couverture n'est pas une donnée sensible. Chaque adresse contient un identifiant aléatoire (\code{trips/62/<uuid>.webp}), et Django ne la donne qu'aux participants du voyage. Un bucket privé avec des adresses signées serait plus sûr, mais ces adresses expirent, et il faudrait les renouveler à chaque affichage.
+
+\capture{supabase-bucket.png}{Bucket \texttt{travelhub-images} dans le tableau de bord de Supabase, avec le dossier d'un voyage.}{fig:supabase}
+
+\subsection{Le chemin d'un envoi}
+
+Le navigateur n'écrit jamais dans Supabase. Il ne connaît ni l'adresse du projet ni aucune clé. L'envoi passe par la Server Action \code{uploadTripCover()} (\code{src/actions/upload.ts}), en sept étapes.
+\begin{enumerate}
+  \item \code{ImageUploader}, un Client Component, vérifie le type et la taille du fichier, montre un aperçu, puis envoie le fichier dans un \code{FormData}.
+  \item L'action vérifie la session avec \code{verifyActionSession()}.
+  \item Elle relit le voyage chez Django. Seuls le propriétaire et les éditeurs peuvent changer l'image (\code{my_role}).
+  \item Elle revérifie le type et la taille avec le schéma Zod (\code{z.file().mime().max()}), puis les premiers octets du fichier. Un fichier \code{.exe} renommé en \code{.png} est refusé, car ses premiers octets ne sont pas ceux d'une image PNG.
+  \item Elle envoie le fichier à Supabase avec la clé secrète, sous un nom neuf, \code{trips/<id>/<uuid>.<ext>}. L'extension vient des octets du fichier, pas de son nom.
+  \item Elle enregistre l'adresse publique dans Django avec \code{PATCH /api/trips/{id}/} et le champ \code{cover_image_url}. Si Django refuse, elle supprime le fichier qu'elle vient d'envoyer.
+  \item Elle supprime l'ancienne image, appelle \code{revalidatePath()} pour les pages du voyage et renvoie \code{{ok: true}}. L'uploader affiche alors un toast.
+\end{enumerate}
+
+Comme chaque image a un nom neuf, une adresse ne change jamais de contenu. Nous pouvons donc la mettre en cache un an (\code{cacheControl}), et le navigateur ne montre jamais une ancienne image.
+
+\subsection{La clé secrète reste sur le serveur}
+
+Supabase donne deux sortes de clés~\cite{supabasekeys}. La clé publiable (\code{sb_publishable_}) peut aller dans le navigateur, mais elle obéit aux politiques RLS. La clé secrète (\code{sb_secret_}) contourne RLS et ne doit jamais quitter le serveur. Nous utilisons seulement la clé secrète, dans \code{lib/supabase/server.ts}, qui commence par \code{import "server-only"}. Le client Supabase est créé dans une fonction, au moment de l'envoi. Le build de la CI passe donc sans vraie clé. Ce module refuse aussi une clé publiable collée par erreur à la place de la clé secrète.
+
+Nous n'avons écrit aucune politique RLS d'écriture. Avec la clé publiable ou sans clé, personne ne peut donc écrire dans le bucket. C'est pour cela que l'action vérifie elle-même le rôle avant l'envoi. Django revérifie au moment du \code{PATCH}. De son côté, \code{SUPABASE_STORAGE_HOST} n'accepte dans \code{cover_image_url} qu'une adresse HTTPS de notre projet (section~\ref{sec:corrections}).
+
+Nous avons vérifié que la clé n'arrive pas au navigateur. Après \code{npm run build}, une recherche de \code{sb_secret} dans \code{.next/static}, le JavaScript envoyé au navigateur, ne trouve rien. Une autre recherche, \code{git grep}, ne trouve aucune vraie clé dans le dépôt.
+
+\subsection{Affichage}
+
+L'image s'affiche avec \code{next/image}. \code{next.config.ts} n'autorise que les adresses publiques de notre projet (\code{images.remotePatterns}). L'optimiseur de Vercel télécharge l'image, la réduit à la taille affichée, la convertit en WebP et la garde en cache. Le navigateur la reçoit de \code{travelhub-uqar.vercel.app}, jamais de Supabase. Une adresse d'un autre hôte, qui ne devrait pas exister, affiche l'image par défaut au lieu de faire échouer la page.
+
+\subsection{Limites de taille}
+
+Une Server Action accepte 1~Mo par défaut, et une fonction Vercel refuse un corps de plus de 4,5~Mo~\cite{vercellimits}. Nous avons donc fixé \code{serverActions.bodySizeLimit} à \code{"5mb"} et la taille maximale d'une image à 4~Mo. Le contrôle est fait dans le navigateur, pour une réponse immédiate, puis dans l'action, avant tout envoi à Supabase. Une image de 6~Mo est refusée avec le message \og{}L'image dépasse 4~Mo. Choisissez une image plus légère.\fg{}
