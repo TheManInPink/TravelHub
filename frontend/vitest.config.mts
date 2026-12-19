@@ -19,6 +19,11 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./tests/setup.ts"],
     include: ["tests/**/*.test.{ts,tsx}"],
+    // 15 s au lieu de 5 s par test. Seul, un test de formulaire prend moins d'une seconde.
+    // Mais sur un poste Windows chargé (serveur de développement, Docker), la suite complète
+    // avec la couverture a duré près de 5 minutes, et deux tests de TripForm, qui tapent
+    // au clavier avec user-event dans jsdom, ont dépassé 5 s. Un vrai blocage échoue toujours.
+    testTimeout: 15_000,
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
