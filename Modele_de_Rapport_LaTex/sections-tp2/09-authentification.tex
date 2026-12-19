@@ -1,0 +1,121 @@
+%========================================================================================
+\section{Authentification}
+\label{sec:auth}
+%========================================================================================
+
+L'authentification reste celle du TP1. Django émet un jeton d'accès de 15~minutes et un jeton de rafraîchissement d'un jour, avec rotation et liste noire (SimpleJWT~\cite{simplejwt}). Le travail du front-end consiste à garder ces jetons, à les envoyer, à les renouveler et à protéger les pages.
+
+\subsection{Pourquoi des cookies httpOnly}
+
+L'énoncé interdit de garder le jeton dans le \code{localStorage}, et nous demande de justifier notre choix. Nous avons comparé trois solutions (tableau~\ref{tab:jeton}).
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Où garder le jeton.}
+  \label{tab:jeton}
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.6cm} X X@{}}
+    \toprule
+    \textbf{Solution} & \textbf{Avantages} & \textbf{Problèmes} \\
+    \midrule
+    \code{localStorage} et en-tête \code{Bearer} envoyé par le navigateur & Simple, proche du TP1 & Lisible par tout script de la page, donc volé par une faille XSS. Invisible pour les Server Components, donc pas de rendu serveur des pages privées. Django exposé au navigateur, avec le CORS à régler \\
+    Cookie de session de Django & Géré par Django & Cookie tiers entre \code{vercel.app} et \code{onrender.com}, bloqué par plusieurs navigateurs. Il aurait fallu réécrire l'authentification du TP1 \\
+    \textbf{Cookies \code{httpOnly} posés par Next.js} (notre choix) & Illisibles par JavaScript. Lus par les Server Components. Cookies du site lui-même. Le JWT du TP1 ne change pas & Un saut de plus (navigateur, Next.js, Django). Le rafraîchissement demande du soin (section~\ref{sec:auth-limites}) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Nous avons choisi la troisième solution, qui est aussi celle du guide d'authentification de Next.js~\cite{nextjsauth}. Après la connexion, une Server Action pose deux cookies, \code{th_access} pour 14~minutes et \code{th_refresh} pour un jour. Ils ont les attributs suivants~\cite{mdncookie}.
+\begin{itemize}
+  \item \code{HttpOnly}. JavaScript ne peut pas les lire avec \code{document.cookie}. Une faille XSS ne peut donc pas voler le jeton~\cite{owasphtml5}.
+  \item \code{Secure} en production. Ils ne partent que sur HTTPS. En local, \code{http://localhost} doit marcher, donc l'attribut dépend de \code{NODE_ENV}.
+  \item \code{SameSite=Lax}. Ils accompagnent un lien venu d'un autre site, mais pas un formulaire \code{POST} envoyé depuis un autre site. C'est notre protection contre le CSRF. Next.js compare aussi l'en-tête \code{Origin} d'une Server Action avec l'hôte du site, et refuse l'appel s'ils ne correspondent pas.
+  \item \code{Path=/}, pour que toutes les pages les reçoivent.
+\end{itemize}
+
+Le cookie d'accès dure 14~minutes, une de moins que le JWT. Il disparaît donc juste avant que Django ne refuse le jeton, et le proxy le renouvelle à la navigation suivante. Le navigateur ne voit jamais le jeton. Il envoie seulement ses cookies à Next.js, qui lit le jeton et l'envoie à Django dans l'en-tête \code{Authorization}.
+
+\subsection{Connexion, inscription et déconnexion}
+
+Le formulaire de connexion appelle la Server Action \code{login()}. Elle revalide les champs avec Zod, envoie \code{POST /api/auth/token/} à Django, pose les deux cookies, puis redirige. L'inscription suit le même chemin, car notre \code{POST /api/auth/register/} renvoie déjà une paire de jetons. L'utilisateur arrive donc connecté sur son tableau de bord.
+
+Après la connexion, l'utilisateur revient sur la page qu'il voulait voir, donnée par \code{?next=}. Cette adresse vient du navigateur, donc \code{safeNextPath()} la vérifie. Elle n'accepte qu'un chemin de TravelHub. \code{?next=https://faux-site.com} ou \code{?next=//faux-site.com} renvoient sur \code{/dashboard}. Sans ce contrôle, un lien piégé pourrait envoyer l'utilisateur sur un faux site juste après sa connexion.
+
+La déconnexion appelle \code{POST /api/auth/logout/}, qui met le refresh sur la liste noire de Django. Elle supprime ensuite les cookies, même si Django ne répond pas, vide le cache du routeur avec \code{revalidatePath("/", "layout")} et redirige vers \code{/login}. Le bouton Précédent ne réaffiche donc pas une page privée.
+
+\subsection{Le proxy, \texorpdfstring{\texttt{src/proxy.ts}}{src/proxy.ts}}
+
+L'énoncé recommande un middleware pour protéger les routes. Depuis Next.js~16, ce fichier s'appelle \code{proxy.ts} et sa fonction \code{proxy()}~\cite{nextjsproxy}. Il s'exécute avant le rendu des pages de son \code{matcher}, c'est-à-dire \code{/dashboard}, \code{/trips/...}, \code{/login} et \code{/register}. Il fait trois choses.
+\begin{enumerate}
+  \item Sans aucun cookie, une page protégée renvoie vers la connexion, avec l'adresse demandée dans \code{?next=}.
+  \item Sans \code{th_access} mais avec \code{th_refresh}, il demande une nouvelle paire à Django. Il écrit les nouveaux jetons à deux endroits. Dans la réponse, pour le navigateur, et dans la requête transmise à la page, qui lit les cookies de la requête et non ceux de la réponse.
+  \item Un utilisateur qui a déjà un cookie ne voit pas \code{/login} ni \code{/register}. Il est renvoyé vers \code{/dashboard}, sauf si l'adresse contient \code{expired=1}.
+\end{enumerate}
+
+\begin{lstlisting}[language=typescript,caption={Garde d'une page protégée (\texttt{src/proxy.ts}, extrait).},label={lst:proxy}]
+async function protectPage(request: NextRequest): Promise<NextResponse> {
+  const path = requestedPath(request);
+  const refresh = request.cookies.get(REFRESH_COOKIE)?.value;
+  if (request.cookies.has(ACCESS_COOKIE)) return forward(request, path);
+  if (!refresh) return denyAccess(request, path, false);      // vers /login?next=...
+
+  let tokens: TokenPair;
+  try {
+    tokens = await refreshTokens(refresh);                    // POST /api/auth/token/refresh/
+  } catch {
+    return denyAccess(request, path, true);                   // cookies supprimés, ?expired=1
+  }
+  // Les pages lisent les cookies de la requête : nouveaux jetons aux deux endroits.
+  request.cookies.set(ACCESS_COOKIE, tokens.access);
+  request.cookies.set(REFRESH_COOKIE, tokens.refresh);
+  const response = forward(request, path);
+  for (const cookie of authCookies(tokens.access, tokens.refresh)) response.cookies.set(cookie);
+  return response;
+}
+\end{lstlisting}
+
+Le proxy ne fait qu'un tri rapide, d'après la présence des cookies. Il ne sait pas si \code{th_access} est encore valide, ni si le compte existe encore. Il ne redirige que les navigations (\code{GET}). Une Server Action arrive en \code{POST} sur l'adresse de la page, et c'est elle qui renvoie l'utilisateur vers la connexion si besoin.
+
+\subsection{\texorpdfstring{\texttt{verifySession()}}{verifySession()}, la vraie barrière}
+
+Un proxy seul ne suffit pas. Il ne vérifie pas la signature du jeton, et une faille de Next.js découverte en mars 2025 permettait même de le sauter avec un en-tête forgé. Comme le conseille le guide de Next.js, la vraie vérification est faite au plus près des données, dans \code{lib/auth/session.ts}.
+
+Chaque page protégée commence par \code{await verifySession()}. Cette fonction lit \code{th_access} et appelle \code{GET /api/auth/me/}. Si Django répond 401, elle redirige vers le Route Handler \code{/api/auth/expire}, qui supprime les cookies puis renvoie vers \code{/login?expired=1}. Ce détour est obligatoire. Un Server Component peut lire un cookie, mais il ne peut pas le supprimer. Sans lui, le cookie invalide resterait, et le proxy renverrait aussitôt l'utilisateur de \code{/login} vers \code{/dashboard}, en boucle. Nous avons rencontré cette boucle après un \code{seed_demo --reset}, qui recrée les comptes. \code{verifySession()} est enveloppée dans \code{cache()} de React. Le layout et la page peuvent donc l'appeler dans le même rendu sans deux appels à Django.
+
+Les Server Actions utilisent une variante, \code{verifyActionSession()}. Une action peut supprimer les cookies elle-même. Elle ne doit pas rediriger vers \code{/api/auth/expire}, car Next.js suivrait cette redirection par un appel interne du serveur, et la suppression des cookies n'arriverait jamais au navigateur. Enfin, le Route Handler de la météo répond un 401 en JSON au lieu de rediriger, car un \code{fetch} attend du JSON.
+
+\subsection{Rafraîchissement du jeton}
+
+La figure~\ref{fig:session} résume ce qui se passe quand l'utilisateur ouvre une page protégée.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[node distance=0.32cm]
+    \node[etape] (nav) {Navigation vers \texttt{/trips/62}};
+    \node[etape, below=of nav] (cookie) {\texttt{proxy.ts} : \texttt{th\_access} présent ?};
+    \node[etape, below=of cookie] (refresh) {Sinon, avec \texttt{th\_refresh} : \texttt{POST /api/auth/token/refresh/}};
+    \node[etape, below=of refresh] (set) {Nouveaux cookies dans la requête et dans la réponse};
+    \node[etape, below=of set] (verify) {Page : \texttt{verifySession()} $\rightarrow$ \texttt{GET /api/auth/me/}};
+    \node[etape, below=of verify] (data) {Données : \texttt{GET /api/trips/62/} avec \texttt{Bearer}};
+    \node[etape, below=of data] (html) {HTML envoyé en streaming};
+
+    \foreach \a/\b in {nav/cookie, cookie/refresh, refresh/set, set/verify, verify/data, data/html}
+      \draw[rel] (\a) -- (\b);
+
+    \node[note, right=0.5cm of cookie] {Aucun cookie : redirection vers \textbf{/login?next=/trips/62}.};
+    \node[note, right=0.5cm of refresh] {Refresh refusé (expiré, déjà utilisé) : cookies supprimés, \textbf{/login?expired=1}.};
+    \node[note, right=0.5cm of verify] {Django répond 401 : \textbf{/api/auth/expire}, qui supprime les cookies.};
+    \node[note, right=0.5cm of data] {Voyage d'un autre : 404. Lecteur sur \texttt{/edit} : écran \og{}accès refusé\fg{}.};
+  \end{tikzpicture}
+  \caption{Ouverture d'une page protégée. La colonne de droite montre les sorties possibles à chaque étape.}
+  \label{fig:session}
+\end{figure}
+
+Pour l'utilisateur, la session dure tant qu'il revient au moins une fois par jour. Chaque rafraîchissement donne un nouveau refresh, valable un jour de plus. Après un jour sans visite, il doit se reconnecter.
+
+\subsection{Limites}
+\label{sec:auth-limites}
+
+La rotation du refresh a un revers. Django met l'ancien refresh sur la liste noire dès qu'il en émet un nouveau. Si deux requêtes partent en même temps avec le même refresh, la seconde reçoit 401 \og{}Token is blacklisted\fg{}, et l'utilisateur est déconnecté. Nous avons réduit ce risque de trois façons. Seul le proxy rafraîchit le jeton. Le \code{matcher} exclut les requêtes de préchargement de \code{next/link} (en-têtes \code{next-router-prefetch} et \code{purpose: prefetch}), sinon le survol de plusieurs liens lancerait plusieurs rafraîchissements. Enfin, une Server Action ne retente jamais un appel refusé. Il reste un cas rare. Deux onglets qui naviguent dans la même seconde, juste après les 14~minutes, peuvent encore se gêner, et l'un des deux retombe sur la page de connexion.
+
+D'autres limites restent. La déconnexion met le refresh sur la liste noire, mais un jeton d'accès copié resterait valable jusqu'à 15~minutes, comme tout JWT. Le cookie étant \code{httpOnly}, il faudrait d'abord le voler sur le poste lui-même. Il n'y a pas non plus de réinitialisation du mot de passe ni de vérification du courriel, que le back-end du TP1 n'offre pas.

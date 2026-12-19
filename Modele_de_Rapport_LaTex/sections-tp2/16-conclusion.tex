@@ -1,0 +1,22 @@
+%========================================================================================
+\section{Conclusion et limites}
+\label{sec:conclusion}
+%========================================================================================
+
+\subsection{Bilan}
+
+TravelHub a maintenant une interface Web complète, en ligne sur \url{https://travelhub-uqar.vercel.app}. On peut créer un compte, se connecter, gérer ses voyages par l'API REST, puis bâtir un itinéraire de destinations et d'activités par l'API GraphQL. La page d'une destination affiche la météo du séjour et la fiche du pays, et on peut ajouter une image de couverture à un voyage. Les pages restent utilisables de 360 à 1440~pixels, au clavier comme à la souris. La suite Vitest compte 534 tests, et un parcours Playwright vérifie l'ensemble dans un vrai navigateur, en local, dans la CI et sur la version en ligne.
+
+Quelques choix nous ont beaucoup aidés. Le BFF et les cookies \code{httpOnly} ont réglé d'un coup la sécurité du jeton, le rendu serveur des pages privées et le CORS. Comme tous les appels à Django passent par \code{lib/api/}, les erreurs, les délais et les références d'erreur sont traités à un seul endroit. Partager le même schéma Zod entre le formulaire et la Server Action nous a évité d'écrire deux fois les règles. Enfin, la mise en ligne dès la première semaine a fait apparaître les problèmes de Render, de Vercel et des variables d'environnement pendant qu'il restait du temps pour les régler.
+
+\subsection{Limites}
+
+Les plans gratuits ont un coût pour l'utilisateur. Après 15~minutes sans visite, Render endort l'API, et la première page attend près d'une minute. L'interface affiche alors un message clair, mais l'attente reste. Supabase met aussi le projet en pause après une semaine sans activité. Nous devons donc réveiller les services avant chaque démonstration.
+
+La rotation du refresh peut encore déconnecter un utilisateur dans un cas rare, quand deux onglets rafraîchissent le jeton dans la même seconde (section~\ref{sec:auth-limites}). Sur mobile, la liste des voyages obtient 79 en performance avec Lighthouse. La page attend Django avant d'afficher son contenu principal, et elle envoie encore du JavaScript inutilisé. Le bucket d'images est public, donc une image reste visible pour qui connaît son adresse. Enfin, les journaux de Vercel ne sont gardés qu'une heure sur le plan Hobby.
+
+Certaines fonctions du back-end n'ont pas encore d'interface. On ne peut pas inviter un participant ni changer son rôle depuis le front-end, ni cloner un voyage. Nous n'avons pas fait de mises à jour optimistes ni de mode sombre.
+
+\subsection{Pistes}
+
+Pour aller plus loin, nous ajouterions d'abord la gestion des participants, puisque l'API REST la permet déjà. \code{useOptimistic} de React rendrait l'ajout d'une activité instantané. Un bucket privé avec des adresses signées protégerait mieux les images. Enfin, un plan payant chez Render supprimerait le temps de réveil, et un cache Redis partagé rendrait la limite de requêtes de Django exacte entre ses processus Gunicorn.

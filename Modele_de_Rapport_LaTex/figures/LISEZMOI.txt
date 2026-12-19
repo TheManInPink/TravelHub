@@ -1,5 +1,8 @@
-Captures utilisées par le rapport (PNG). Si un fichier manque, le PDF affiche un cadre
-« Capture à insérer » à sa place. Il suffit alors de mettre le fichier ici et de recompiler.
+Captures utilisées par les rapports (PNG). Si un fichier manque, le PDF affiche un cadre
+« Capture à insérer » à sa place. Il suffit alors de mettre le fichier ici et de recompiler
+(.\scripts\build-report.ps1, qui liste aussi les captures manquantes).
+
+Rapport du TP1 (report_v1.0.tex, sections/)
 
 erd-pgadmin.png       pgAdmin 4, Tools > ERD Tool sur la base travelhub (section 4.1, page entière)
 admin.png             page d'accueil de /admin/ (section 5.5)
@@ -9,3 +12,19 @@ couverture.png        htmlcov/index.html après « pytest » (section 11.3)
 postman-runner.png    début d'une exécution de la collection avec Postman CLI (section 11.4)
 postman-runner1.png   fin de la même exécution avec le résumé (section 11.4)
 ci-github.png         historique des exécutions du flux CI sur GitHub Actions (section 12.2)
+
+Rapport du TP2 (report_tp2.tex, sections-tp2/)
+Les captures de l'application viennent du build de production local (next start) branché sur le
+Django local après seed_demo, compte alice, prises avec Playwright et Edge (1280 px, ou 360 px pour
+le mobile). Les pages de GitHub sont publiques. Les deux tableaux de bord demandent notre connexion.
+
+voyages-bureau.png    /trips à 1280 px (section 5.5, à gauche)
+voyages-mobile.png    /trips à 360 px (section 5.5, à droite)
+tableau-de-bord.png   /dashboard, page entière (section 7.3)
+destination.png       /trips/62/destinations/51 avec la fiche pays et la météo, page entière (section 7.3)
+formulaire-erreurs.png /trips/new après un envoi avec un titre vide et une fin avant le début (section 10.2)
+supabase-bucket.png   Supabase, Storage, bucket travelhub-images ouvert sur trips/ (section 11.1)
+npm-test.png          terminal après « npm test » dans frontend/, recadré sur le résumé final (section 12.4)
+vercel.png            Vercel, projet travelhub-uqar, onglet Overview avec la production (section 13.1)
+ci-tp2.png            github.com/TheManInPink/TravelHub/actions/workflows/ci.yml (section 13.4)
+pull-requests.png     github.com/TheManInPink/TravelHub/pulls?q=is:pr+is:merged (section 15.2)

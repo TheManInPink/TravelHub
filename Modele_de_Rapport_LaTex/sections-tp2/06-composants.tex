@@ -1,0 +1,77 @@
+%========================================================================================
+\section{Server et Client Components}
+\label{sec:composants}
+%========================================================================================
+
+\subsection{Notre règle}
+
+Dans l'App Router, un composant est un Server Component par défaut. Il s'exécute seulement sur le serveur. Il peut lire les cookies et appeler Django, et il n'envoie aucun JavaScript au navigateur. Un fichier qui commence par \code{"use client"} devient un Client Component. Il est rendu une première fois au serveur, puis il est hydraté dans le navigateur, où il peut garder un état et réagir aux événements.
+
+Nous avons suivi une règle simple. Toutes les pages et tous les layouts sont des Server Components. \code{"use client"} est réservé aux \og{}feuilles\fg{} de l'arbre qui ont vraiment besoin du navigateur, c'est-à-dire d'un état, d'un événement ou d'une API du navigateur. Les cartes de voyage, la liste des activités, l'itinéraire, la fiche pays, les chiffres du tableau de bord, les états vides et le fil d'Ariane restent donc des Server Components.
+
+\subsection{Les fichiers \texorpdfstring{\texttt{"use client"}}{"use client"} et leur raison}
+
+Le tableau~\ref{tab:use-client} donne les 23 fichiers \code{"use client"} que nous avons écrits, avec la raison de chacun.
+
+\begin{small}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{5.0cm} >{\raggedright\arraybackslash}p{\dimexpr\linewidth-5.0cm-2\tabcolsep\relax}@{}}
+  \caption{Fichiers \texttt{"use client"} du front-end. Les chemins sont relatifs à \texttt{src/components/}, sauf ceux qui commencent par \texttt{app/}.}
+  \label{tab:use-client} \\
+  \toprule
+  \textbf{Fichier} & \textbf{Raison} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \textbf{Fichier} & \textbf{Raison} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \code{app/error.tsx}, \code{app/(app)/error.tsx}, \code{app/global-error.tsx} & Frontières d'erreur. Next.js impose un Client Component. \code{app/error.tsx} attrape aussi les erreurs des layouts \code{(app)} et \code{(auth)}, et \code{global-error.tsx} remplace tout le document si le layout racine échoue \\ \addlinespace[3pt]
+  \code{feedback/RouteErrorFallback.tsx} & Contenu commun des frontières d'erreur. \code{useEffect} écrit l'erreur dans la console du navigateur, et le bouton Réessayer appelle \code{retry()} \\ \addlinespace[3pt]
+  \code{feedback/ErrorState.tsx} & Le bouton Réessayer réagit au clic et appelle \code{retry()} ou \code{router.refresh()} \\ \addlinespace[3pt]
+  \code{auth/LoginForm.tsx}, \code{auth/RegisterForm.tsx} & React Hook Form garde l'état des champs, et \code{zodResolver} valide avec le schéma de la Server Action avant l'envoi. Le bouton est désactivé pendant l'envoi \\ \addlinespace[3pt]
+  \code{trips/TripForm.tsx}, \code{destinations/DestinationForm.tsx}, \code{activities/ActivityForm.tsx} & Même raison que les formulaires de connexion : état des champs et validation immédiate \\ \addlinespace[3pt]
+  \code{trips/TripFilters.tsx} & \code{useRouter} écrit les filtres dans l'adresse, avec un délai de 300~ms sur la saisie de la recherche \\ \addlinespace[3pt]
+  \code{feedback/ConfirmDialog.tsx} & État ouvert ou fermé du dialogue, et état d'envoi de l'action avec \code{useTransition} \\ \addlinespace[3pt]
+  \code{trips/DeleteTripButton.tsx}, \code{destinations/DeleteDestinationButton.tsx}, \code{activities/DeleteActivityButton.tsx} & Passent une fonction \code{onConfirm} à \code{ConfirmDialog} et affichent un toast si l'action échoue. Une fonction ne peut pas venir d'un Server Component \\ \addlinespace[3pt]
+  \code{activities/ActivityDialog.tsx} & État ouvert ou fermé du dialogue d'ajout ou de modification d'une activité \\ \addlinespace[3pt]
+  \code{upload/CoverImageDialog.tsx} & État ouvert ou fermé du dialogue d'envoi de l'image \\ \addlinespace[3pt]
+  \code{upload/ImageUploader.tsx} & Champ \code{<input type="file">}, aperçu avec \code{URL.createObjectURL} (API du navigateur) et état de l'envoi \\ \addlinespace[3pt]
+  \code{enrichment/WeatherPanel.tsx} & Chargement de la météo dans le navigateur (CSR), état de la réponse et bouton Réessayer \\ \addlinespace[3pt]
+  \code{feedback/FlashToast.tsx} & Lit l'adresse avec \code{useSearchParams}, affiche un toast Sonner, puis retire \code{?toast=} avec \code{history.replaceState} \\ \addlinespace[3pt]
+  \code{layout/NavLinks.tsx} & \code{usePathname()} lit l'adresse courante pour marquer le lien actif \\ \addlinespace[3pt]
+  \code{layout/MobileNav.tsx} & État ouvert ou fermé du panneau de navigation mobile, refermé après un clic sur un lien \\ \addlinespace[3pt]
+  \code{layout/LogoutMenuItem.tsx} & Réagit au choix dans le menu du compte et appelle la Server Action \code{logout()}, avec son état d'envoi \\
+\end{longtable}
+\end{small}
+
+Il faut ajouter les dix composants de \code{components/ui/} générés par shadcn/ui qui portent aussi \code{"use client"} (\code{dialog}, \code{alert-dialog}, \code{dropdown-menu}, \code{select}, \code{sheet}, \code{tabs}, \code{sonner}, \code{label}, \code{field} et \code{separator}). Les primitives Radix qu'ils enveloppent gardent un état, comme ouvert, fermé ou la valeur choisie, et réagissent au clavier.
+
+\subsection{Comment les deux mondes se parlent}
+
+Un Client Component reçoit ses données en props depuis un Server Component, puis il appelle une Server Action pour modifier quelque chose. Il n'importe jamais un module de \code{lib/api/}, \code{lib/auth/} ou \code{lib/supabase/}. Ces modules commencent par \code{import "server-only"}, donc le build échouerait. Il peut en revanche importer \code{lib/errors.ts}, \code{lib/format.ts} ou les schémas Zod, qui ne contiennent rien de secret.
+
+Le détail d'un voyage en est un bon exemple. \code{TripDetailView} est un Server Component. Il reçoit le voyage lu par la page et affiche toutes les informations. Il ne place le bouton \code{DeleteTripButton} que si l'utilisateur est propriétaire, et ne lui passe que deux valeurs simples (extrait~\ref{lst:delete-button}).
+
+\begin{lstlisting}[language=typescript,caption={Une feuille client qui appelle une Server Action (\texttt{components/trips/DeleteTripButton.tsx}, extrait).},label={lst:delete-button}]
+"use client";
+
+import { deleteTripAction } from "@/actions/trips";
+
+export function DeleteTripButton({ tripId, tripTitle }: DeleteTripButtonProps) {
+  async function handleConfirm() {
+    // En cas de succès, deleteTripAction redirige vers /trips, où FlashToast affiche
+    // « Voyage supprimé. ». La suite ne s'exécute donc qu'en cas d'erreur.
+    const failure = await deleteTripAction(tripId);
+    toast.error(failure.message);
+  }
+  return <ConfirmDialog trigger={...} title={`Supprimer « ${tripTitle} » ?`} onConfirm={handleConfirm} />;
+}
+\end{lstlisting}
+
+Le bouton ne connaît ni le jeton ni l'adresse de Django. Il appelle \code{deleteTripAction}, qui s'exécute sur le serveur, vérifie la session, puis envoie \code{DELETE /api/trips/{id}/} à Django.
+
+\subsection{Un test qui garde la liste à jour}
+
+Le test \code{tests/quality/clientComponents.test.ts} relit tous les fichiers de \code{src/}. Il contient la même liste que le tableau~\ref{tab:use-client}, avec la raison de chaque fichier. Un nouveau fichier \code{"use client"} le fait échouer tant que sa raison n'est pas écrite. Le même test vérifie qu'aucune page ni aucun layout n'est un Client Component, et qu'aucun fichier client n'importe \code{lib/api}, \code{lib/auth} ou \code{lib/supabase}.

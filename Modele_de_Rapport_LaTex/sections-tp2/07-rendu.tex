@@ -1,0 +1,112 @@
+%========================================================================================
+\section{Stratégies de rendu et données}
+\label{sec:rendu}
+%========================================================================================
+
+\subsection{Une stratégie par page}
+
+Le tableau~\ref{tab:rendu} donne, pour chaque page, le type de composant, la façon dont elle est rendue, les données qu'elle utilise et la raison de ce choix. Nous l'avons rempli à partir du code et de la sortie de \code{next build}.
+
+\begin{small}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.2cm} >{\raggedright\arraybackslash}p{2.25cm} >{\raggedright\arraybackslash}p{3.75cm} >{\raggedright\arraybackslash}p{\dimexpr\linewidth-9.2cm-6\tabcolsep\relax}@{}}
+  \caption{Stratégie de rendu de chaque page.}
+  \label{tab:rendu} \\
+  \toprule
+  \textbf{Route} & \textbf{Composants} & \textbf{Rendu et données} & \textbf{Justification} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \textbf{Route} & \textbf{Composants} & \textbf{Rendu et données} & \textbf{Justification} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \code{/} & Serveur & Statique (SSG), aucune donnée & La page est la même pour tous. Elle est générée une seule fois au build et servie par le CDN de Vercel \\
+  \midrule
+  \code{/login}, \code{/register} & Serveur et formulaire client & Dynamique (lit \code{next} et \code{expired} dans l'adresse), Server Action vers REST & La page dépend de l'adresse. La saisie et la validation immédiate demandent du JavaScript \\
+  \midrule
+  \code{/dashboard} & Serveur & SSR dynamique, puis streaming sous \code{Suspense}. REST : trois listes de voyages, puis \code{stats} & Données privées, lues avec le cookie et à jour à chaque visite. Les chiffres du prochain voyage dépendent d'une deuxième requête. Ils arrivent en streaming sans retarder le reste \\
+  \midrule
+  \code{/trips} & Serveur et filtres client & SSR selon \code{searchParams}. REST \code{GET /api/trips/} & Les filtres et la page sont dans l'adresse, donc partageables. Django filtre et pagine. Le composant client ne fait qu'écrire l'adresse \\
+  \midrule
+  \code{/trips/new} & Serveur et formulaire client & SSR léger, puis CSR du formulaire. Server Action vers \code{POST} & Validation immédiate avant l'envoi, puis revalidation au serveur \\
+  \midrule
+  \code{/trips/[tripId]} & Serveur et îlots client & Hybride : SSR, avec deux îlots client (suppression, image). REST \code{GET /api/trips/{id}/} & Le contenu privé est rendu au serveur, avec ses destinations et ses activités imbriquées. Seuls les boutons qui agissent sont des Client Components \\
+  \midrule
+  \code{/trips/[tripId]/edit} & Serveur et formulaire client & SSR du formulaire déjà rempli, puis CSR. REST \code{GET}, puis \code{PATCH} & Le formulaire arrive rempli, sans clignotement. Un lecteur voit un écran \og{}accès refusé\fg{} \\
+  \midrule
+  \code{/trips/[tripId]/ destinations/new} & Serveur et formulaire client & SSR, puis CSR. GraphQL \code{createDestination} & Le serveur lit le voyage pour borner les dates et calculer la position suivante dans l'itinéraire \\
+  \midrule
+  \code{/trips/[tripId]/ destinations/ [destinationId]} & Serveur et îlots client & Hybride : SSR des activités, streaming de la fiche pays, CSR de la météo. GraphQL \code{DestinationPage} et \code{DestinationCountry}, REST \code{weather} par un Route Handler & Les activités viennent de notre base et arrivent tout de suite. Countries et Open-Meteo peuvent être lents. La fiche pays suit donc en streaming, et la météo est chargée par le navigateur, sans bloquer la page \\
+  \midrule
+  \code{/trips/[tripId]/ destinations/ [destinationId]/edit} & Serveur et formulaire client & SSR, puis CSR. GraphQL \code{updateDestination} & Même raison que la modification d'un voyage \\
+\end{longtable}
+\end{small}
+
+\subsection{Statique ou dynamique}
+
+Nous n'avons écrit aucun \code{export const dynamic}. Next.js choisit lui-même. Une page qui lit \code{cookies()}, \code{headers()} ou \code{searchParams} est rendue à chaque requête, et les autres sont générées au build. L'extrait~\ref{lst:build} montre le résultat de \code{next build}. Seules la page d'accueil et la page 404 sont statiques (symbole $\circ$). Toutes les pages protégées sont dynamiques (symbole \textit{f}), car \code{verifySession()} lit le cookie \code{th_access}. C'est ce que nous voulions, car leurs données sont privées.
+
+\begin{lstlisting}[language={},caption={Routes à la fin de \texttt{next build} (Next.js 16.4.6, extrait).},label={lst:build},literate={○}{{$\circ$}}1 {ƒ}{{\textit{f}}}1 {┌}{{+}}1 {├}{{|}}1 {└}{{`}}1]
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ƒ /api/auth/expire
+├ ƒ /api/destinations/[destinationId]/weather
+├ ƒ /dashboard
+├ ƒ /login
+├ ƒ /register
+├ ƒ /trips
+├ ƒ /trips/[tripId]
+├ ƒ /trips/[tripId]/destinations/[destinationId]
+├ ƒ /trips/[tripId]/destinations/[destinationId]/edit
+├ ƒ /trips/[tripId]/destinations/new
+├ ƒ /trips/[tripId]/edit
+└ ƒ /trips/new
+
+ƒ Proxy (Middleware)
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+\end{lstlisting}
+
+\subsection{Streaming avec Suspense}
+
+Une page protégée arrive en plusieurs morceaux. Le squelette de \code{loading.tsx} part tout de suite, pendant que la page attend Django. La page le remplace dès qu'elle est prête. Certaines parties lentes ont ensuite leur propre \code{Suspense}, avec un squelette de la même taille. Il y a le menu du compte dans le layout, les chiffres du prochain voyage sur le tableau de bord et la fiche pays sur la page d'une destination. React envoie leur HTML dans la même réponse, dès qu'il est prêt. La page n'attend donc jamais la donnée la plus lente. Sur le tableau de bord (figure~\ref{fig:dashboard}), le voyage en cours et les prochains voyages arrivent avec la page, et le bloc \og{}En chiffres\fg{}, qui demande une requête de plus pour le prochain voyage, les suit en streaming.
+
+\capture{tableau-de-bord.png}{Tableau de bord d'\texttt{alice} : voyage en cours, chiffres du prochain voyage et prochains voyages, avec leur image de couverture.}{fig:dashboard}
+
+L'extrait~\ref{lst:enrichment} montre la colonne latérale de la page d'une destination. On y voit les trois modes de rendu côte à côte. \code{DestinationEnrichment} est un Server Component. \code{CountryCard} est un Server Component asynchrone, rendu sous \code{Suspense}. \code{WeatherPanel} est un Client Component, qui charge la météo après l'affichage. La figure~\ref{fig:destination} montre le résultat.
+
+\capture{destination.png}{Destination Paris du voyage \og{}Automne à Paris\fg{}. Les activités sont groupées par jour. À droite, la fiche pays et la météo du séjour, servies par l'API TravelHub.}{fig:destination}
+
+\begin{lstlisting}[language=typescript,caption={Fiche pays en streaming et météo en CSR (\texttt{components/enrichment/DestinationEnrichment.tsx}, extrait).},label={lst:enrichment}]
+export function DestinationEnrichment({ destination }: { destination: GqlDestinationPage }) {
+  const path = weatherPath(destination);
+  return (
+    <>
+      <section aria-labelledby="pays">
+        <h2 id="pays">Pays</h2>
+        <Suspense fallback={<CountrySkeleton />}>
+          <CountryCard destinationId={destination.id} />   {/* async, query DestinationCountry */}
+        </Suspense>
+      </section>
+      <section aria-labelledby="meteo">
+        <h2 id="meteo">Météo</h2>
+        <WeatherPanel key={path} path={path} stay={...} />   {/* "use client", fetch(path) */}
+      </section>
+    </>
+  );
+}
+\end{lstlisting}
+
+\subsection{La météo, chargée par le navigateur}
+
+La météo est le seul cas de CSR pour des données. \code{WeatherPanel} appelle \code{/api/destinations/{id}/weather} sur le serveur Next.js, jamais Django ni Open-Meteo. Ce Route Handler vérifie la session, lit le jeton dans le cookie et appelle \code{GET /api/destinations/{id}/weather/} sur Django. Le navigateur ne voit ni le jeton, ni l'adresse de Render. Dans l'onglet Réseau, on ne trouve que des requêtes vers \code{travelhub-uqar.vercel.app}.
+
+Une réponse réussie porte \code{Cache-Control: private, max-age=600} et \code{Vary: Cookie}. Le navigateur garde donc la météo dix minutes, et un autre compte sur le même poste ne reçoit pas celle du précédent. Django la garde aussi 30 minutes de son côté. Une erreur porte \code{no-store}, pour que le bouton Réessayer refasse vraiment l'appel. L'adresse contient aussi \code{?v=} suivi de la ville et des dates. Après une modification de la destination, le navigateur ne montre donc pas une ancienne météo gardée en cache.
+
+\subsection{Cache des données et revalidation}
+
+Tous les appels à Django utilisent \code{cache: "no-store"}. Une réponse obtenue avec un jeton ne doit jamais aller dans un cache partagé entre utilisateurs. Pour éviter les appels en double pendant un même rendu, \code{getOptionalUser()}, \code{getTrip()} et \code{getDestinationPage()} sont enveloppés dans \code{cache()} de React. Le layout et la page demandent l'utilisateur, et \code{generateMetadata} et la page demandent la même destination, mais Django ne reçoit qu'une requête à chaque fois. Le tableau de bord lance aussi ses trois listes de voyages en parallèle, avec \code{Promise.all}, pour éviter une cascade de requêtes.
+
+Après une mutation, la Server Action appelle \code{revalidatePath()} pour chaque page qui montre la donnée changée. Pour un voyage, ce sont \code{/trips}, \code{/trips/{id}} et \code{/dashboard}. Pour une destination ou une activité, il faut ajouter la page de la destination. Les créations, modifications et suppressions de voyages et de destinations redirigent ensuite vers la bonne page, avec \code{?toast=} dans l'adresse. Le composant \code{FlashToast} affiche alors le message de succès. Les actions sur les activités ne redirigent pas, car elles viennent d'un dialogue. Elles renvoient \code{{ok: true}}, et Next.js renvoie la page de la destination à jour, sans rechargement.

@@ -1,0 +1,94 @@
+%========================================================================================
+\section{Tests}
+\label{sec:tests}
+%========================================================================================
+
+\subsection{Outils et principes}
+
+Les tests du front-end utilisent Vitest~\cite{vitest}, React Testing Library~\cite{testinglibrary} avec user-event et jest-dom, et MSW~\cite{msw}, comme le propose le guide de Next.js~\cite{nextjsvitest}. Ils sont dans \code{frontend/tests/}, avec un dossier par domaine, et \code{npm test} les lance tous.
+
+Aucun test n'appelle le vrai Django ni le vrai Supabase. MSW intercepte \code{fetch} et joue l'API REST, l'API GraphQL et Supabase Storage. Nous pouvons ainsi simuler une 404, une 429 avec \code{Retry-After}, une 503 ou une panne réseau quand nous voulons. Le fichier \code{tests/setup.ts} simule aussi \code{cookies()} et \code{headers()} de \code{next/headers}. Dans les tests de composants, les Server Actions sont remplacées par des fonctions simulées (\code{vi.mock}), et \code{next/navigation} par un faux routeur. Le paquet \code{server-only} est redirigé vers un module vide, sinon les modules serveur refuseraient d'être importés.
+
+Vitest ne sait pas rendre une page \code{async} complète, c'est-à-dire un Server Component qui appelle Django. Nous testons donc les composants d'affichage, qui reçoivent les données en props, et les fonctions de chargement qu'appellent les pages. Le parcours complet est testé dans un vrai navigateur avec Playwright (section~\ref{sec:tests-e2e}).
+
+\subsection{Les cinq tests exigés}
+
+L'énoncé demande au moins cinq tests, un de chaque type. Le tableau~\ref{tab:tests-exiges} donne ceux qui remplissent chaque type.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Tests exigés par l'énoncé (chemins sous \texttt{frontend/tests/}).}
+  \label{tab:tests-exiges}
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}p{5.2cm} X@{}}
+    \toprule
+    \textbf{Type} & \textbf{Fichier} & \textbf{Ce que vérifie le test} \\
+    \midrule
+    Rendu & \code{components/trips/TripCard.test.tsx} & La carte affiche le titre, les dates, le statut en français et le coût total au format fr-CA \\
+    Interaction & \code{components/trips/TripFilters.test.tsx} & Le statut choisi au clavier part dans l'adresse, la recherche et le tri restent, et la page revient à 1 \\
+    Interaction & \code{components/feedback/ConfirmDialog.test.tsx} & Un clic sur Supprimer ouvre le dialogue, Confirmer appelle \code{onConfirm} une seule fois, puis le dialogue se ferme \\
+    API simulée (REST) & \code{lib/api/trips.test.ts} & \code{listTrips()} lit une page de voyages renvoyée par MSW \\
+    API simulée (GraphQL) & \code{lib/api/itinerary.test.ts} & \code{createActivity()} envoie les bonnes variables de mutation et renvoie l'activité créée \\
+    Cas d'erreur & \code{components/enrichment/WeatherPanel.test.tsx} & Une 503 affiche l'erreur, puis Réessayer affiche les prévisions \\
+    Cas d'erreur & \code{lib/api/django.test.ts} & Une 404 de Django devient une \code{ApiError} \code{not_found}, avec un message français \\
+    Validation & \code{components/trips/TripForm.test.tsx} & Une date de fin avant le début affiche le message sous la date de fin, relié au champ, et la Server Action n'est pas appelée \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Nous avons aussi testé quelques cas limites. Un budget de $-10$ est refusé sous le champ Budget. Le champ du code pays s'arrête à deux lettres, et un appel forgé avec \code{"JPN"} est refusé par la Server Action sans mutation GraphQL. Une image de 4~Mo passe, mais pas un octet de plus. Enfin, un 401 de Django pendant une action supprime les cookies et renvoie vers \code{/login?expired=1}.
+
+\subsection{Tests et exigences}
+
+Le tableau~\ref{tab:tests-exigences} relie les autres tests aux exigences du cahier des charges (EF-01 à EF-17).
+
+\begin{small}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.5cm} >{\raggedright\arraybackslash}p{5.0cm} >{\raggedright\arraybackslash}p{\dimexpr\linewidth-8.5cm-4\tabcolsep\relax}@{}}
+  \caption{Tests et exigences (chemins sous \texttt{frontend/tests/}).}
+  \label{tab:tests-exigences} \\
+  \toprule
+  \textbf{Exigence} & \textbf{Tests} & \textbf{Ce que nous vérifions} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \textbf{Exigence} & \textbf{Tests} & \textbf{Ce que nous vérifions} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  EF-01 Application Next.js & \code{lib/site.test.ts}, \code{next.config.test.ts}, \code{lib/server-only.test.ts} & Adresses lues dans l'environnement, images de Supabase permises, Server Actions de 5~Mo, en-têtes de sécurité \\ \addlinespace[2pt]
+  EF-02 Composants & les 32 fichiers de \code{components/}, \code{a11y/labels.test.tsx} & Chaque composant affiche les données reçues en props, chaque champ a un libellé \\ \addlinespace[2pt]
+  EF-03 Routage & \code{components/layout/}, \code{TripPagination.test.tsx}, \code{lib/tripList.test.ts} & Fil d'Ariane, lien actif, menu mobile, adresses des filtres et de la pagination \\ \addlinespace[2pt]
+  EF-04 Tableau de bord & \code{lib/api/dashboard.test.ts}, \code{components/dashboard/} & Voyage en cours, prochains voyages, compteurs, budget restant \\ \addlinespace[2pt]
+  EF-05 Voyages & \code{components/trips/}, \code{actions/trips.test.ts}, \code{lib/validation/trip.test.ts} & Liste, création, modification, suppression avec confirmation, boutons selon le rôle, erreurs 400, 403, 404 et 429 \\ \addlinespace[2pt]
+  EF-06 Destinations et activités & \code{components/destinations/}, \code{components/activities/}, \code{actions/destinations.test.ts}, \code{actions/activities.test.ts} & Itinéraire ordonné, activités par jour, dates bornées, mutations GraphQL, puis \code{revalidatePath} \\ \addlinespace[2pt]
+  EF-07 Météo et pays & \code{components/enrichment/}, \code{app/api/destinations/weather.test.ts}, \code{lib/country.test.ts} & Le navigateur n'appelle que le Route Handler. États chargement, vide, séjour terminé et erreur. Fiche pays en français \\ \addlinespace[2pt]
+  EF-08 REST & \code{lib/api/django.test.ts}, \code{lib/api/trips.test.ts} & GET, POST, PATCH, DELETE, slash final, jeton du cookie, enveloppe d'erreur, panne réseau, délai dépassé \\ \addlinespace[2pt]
+  EF-09 GraphQL & \code{lib/api/graphql.test.ts}, \code{lib/api/itinerary.test.ts}, \code{lib/api/mappers.test.ts} & \code{errors[]} traité même avec HTTP 200, 401 et 429 sans \code{data}, documents validés contre \code{schema.graphql} \\ \addlinespace[2pt]
+  EF-10 Server et Client & \code{quality/clientComponents.test.ts} & Raison de chaque \code{"use client"}, aucune page client, aucun import serveur dans un fichier client \\ \addlinespace[2pt]
+  EF-11 Rendu et données & \code{actions/*.test.ts}, \code{weather.test.ts} & Les bonnes pages revalidées, cache privé de la météo, erreurs jamais en cache \\ \addlinespace[2pt]
+  EF-12 États & \code{components/feedback/} & État vide, erreur avec Réessayer, toast après une redirection \\ \addlinespace[2pt]
+  EF-13 Authentification & \code{proxy.test.ts}, \code{lib/auth/}, \code{actions/auth.test.ts}, \code{app/api/auth/expire.test.ts} & Redirection vers \code{/login?next=}, rafraîchissement dans le proxy, cookies de 14~min et d'un jour, adresse \code{next} sûre, déconnexion \\ \addlinespace[2pt]
+  EF-14 Validation et erreurs & \code{lib/validation/}, \code{lib/errors.test.ts}, tests des formulaires & Mêmes règles que Django, message sous le bon champ, message français pour chaque code \\ \addlinespace[2pt]
+  EF-15 Supabase & \code{actions/upload.test.ts}, \code{lib/supabase/}, \code{components/upload/} & Rôle vérifié, type, taille et premiers octets contrôlés deux fois, ancienne image supprimée \\
+\end{longtable}
+\end{small}
+
+\subsection{Résultats}
+
+La figure~\ref{fig:npm-test} montre une exécution de \code{npm test} dans \code{frontend/}. La suite compte \textbf{534 tests} dans 71 fichiers, et ils passent tous. La couverture, mesurée sur \code{src/} sans les composants générés par shadcn/ui, est de \textbf{86\,\%} des lignes et de 84\,\% des branches. Presque toutes les lignes non couvertes sont dans les pages et les layouts de \code{app/}, que Vitest ne sait pas rendre, et que le parcours Playwright couvre à sa place. Le back-end garde ses 797 tests pytest, tous verts.
+
+\capture{npm-test.png}{Exécution de \texttt{npm test} dans \texttt{frontend/} : tous les tests passent.}{fig:npm-test}
+
+\subsection{Parcours de bout en bout avec Playwright}
+\label{sec:tests-e2e}
+
+Le test Playwright~\cite{playwright} \code{e2e/parcours.spec.ts} ouvre un vrai navigateur sur le build de production de Next.js, branché sur un vrai Django et un vrai PostgreSQL. Il crée son propre compte, se déconnecte, ouvre \code{/trips/new} sans session (le proxy le renvoie vers la connexion), se reconnecte, crée un voyage, ajoute une destination, puis supprime le voyage. Dans la CI, il passe en 7~secondes.
+
+Un second test, \code{e2e/production.spec.ts}, parcourt la version en ligne. Il ajoute l'image de couverture envoyée à Supabase, une activité, la fiche pays, la météo et la déconnexion. Il vérifie aussi que le navigateur n'appelle jamais Render ni Supabase directement. Le 25 novembre 2026, il a réussi en 26~secondes sur \url{https://travelhub-uqar.vercel.app}.
+
+\subsection{Qualité, accessibilité et performance}
+
+ESLint passe sans erreur ni avertissement, et la CI échoue au premier avertissement. TypeScript ne trouve aucune erreur en mode \code{strict}. Il n'y a aucun \code{any} (règle \code{no-explicit-any}) et aucun \code{console.log} (règle \code{no-console}). Prettier vérifie le format de tous les fichiers.
+
+Nous avons ouvert douze pages à 360, 768 et 1280~pixels dans Edge piloté par un script. Aucune page n'avait de défilement horizontal, de champ sans libellé ou de bouton sans nom, et chacun des 282 arrêts de la touche Tab avait un focus visible. Un seul problème est apparu, à 768~pixels. Les liens de l'en-tête passaient sur deux lignes, et nous l'avons corrigé. Lighthouse donne 100 en accessibilité, en bonnes pratiques et en SEO sur \code{/login} et \code{/trips}. La performance est de 99 ou 100 sur ordinateur, et de 91 et 79 sur mobile simulé. Sur \code{/trips} en mobile, la page attend Django avant d'afficher sa description, qui est le plus grand élément de la page.

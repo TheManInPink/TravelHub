@@ -1,0 +1,119 @@
+%========================================================================================
+\section{REST et GraphQL}
+\label{sec:api}
+%========================================================================================
+
+\subsection{Qui fait quoi}
+
+Le back-end offre les mêmes fonctions en REST et en GraphQL. Nous avons choisi l'API selon le besoin de chaque écran (tableau~\ref{tab:rest-graphql}).
+
+REST porte l'authentification et le CRUD des voyages. Les codes HTTP sont clairs (201, 204, 400, 403, 404), et la pagination, les filtres et le tri existent déjà dans Django. GraphQL porte la page d'une destination et les mutations de l'itinéraire. Une seule requête y ramène la destination, son voyage et ses activités, avec exactement les champs dont la page a besoin. Avec REST, il aurait fallu deux ou trois appels.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{API utilisée par chaque fonction de l'interface.}
+  \label{tab:rest-graphql}
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.7cm} l X@{}}
+    \toprule
+    \textbf{Fonction} & \textbf{API} & \textbf{Opération} \\
+    \midrule
+    Inscription, connexion, rafraîchissement, déconnexion, profil & REST & \code{POST /api/auth/register/}, \code{token/}, \code{token/refresh/}, \code{logout/}, \code{GET /api/auth/me/} \\
+    Tableau de bord & REST & \code{GET /api/trips/} (trois listes), \code{GET /api/trips/{id}/stats/} \\
+    Liste et détail des voyages & REST & \code{GET /api/trips/?status=&search=&ordering=&page=}, \code{GET /api/trips/{id}/} \\
+    Créer, modifier, supprimer un voyage & REST & \code{POST /api/trips/}, \code{PATCH /api/trips/{id}/}, \code{DELETE /api/trips/{id}/} \\
+    Image de couverture & Supabase, REST & Envoi dans Supabase, puis \code{PATCH /api/trips/{id}/} avec \code{cover_image_url} \\
+    Page d'une destination & GraphQL & Query \code{DestinationPage} \\
+    Fiche pays & GraphQL & Query \code{DestinationCountry}, chargée sous \code{Suspense} \\
+    Météo & REST & Route Handler de Next.js, puis \code{GET /api/destinations/{id}/weather/} \\
+    Destinations & GraphQL & Mutations \code{createDestination}, \code{updateDestination}, \code{deleteDestination} \\
+    Activités & GraphQL & Mutations \code{createActivity}, \code{updateActivity}, \code{deleteActivity} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Les quatre verbes HTTP de REST sont donc utilisés, ainsi qu'une query et six mutations GraphQL. Tous ces appels partent du serveur Next.js. En développement, \code{logging.fetches.fullUrl} affiche chaque appel du serveur dans le terminal de \code{npm run dev}, y compris les \code{POST /graphql/}. Côté navigateur, l'onglet Réseau n'en montre aucun.
+
+\subsection{Exemple REST}
+
+La liste des voyages passe ses filtres dans l'adresse. L'extrait~\ref{lst:rest-liste} montre la réponse de Django pour les voyages planifiés d'\code{alice}, sur nos données de démonstration. Les montants et les dates sont des chaînes, et \code{my_role} donne le rôle de l'utilisateur dans chaque voyage.
+
+\begin{lstlisting}[language=json,caption={\texttt{GET /api/trips/?status=planned\&ordering=start\_date} avec le jeton d'\texttt{alice} (réponse 200, abrégée).},label={lst:rest-liste}]
+{
+  "count": 1, "next": null, "previous": null,
+  "results": [{
+    "id": 63, "title": "Printemps au Japon", "status": "planned",
+    "start_date": "2027-05-02", "end_date": "2027-05-14",
+    "budget": "4200.00", "total_cost": "825.00", "cover_image_url": "",
+    "owner": {"id": 33, "username": "yuki", "first_name": "Yuki", "last_name": "Tanaka"},
+    "my_role": "viewer", "destination_count": 1, "activity_count": 5
+  }]
+}
+\end{lstlisting}
+
+Une erreur garde l'enveloppe du TP1. Si on envoie une date de fin avant la date de début (ce que le formulaire empêche, mais qu'un appel forgé peut tenter), Django répond 400 (extrait~\ref{lst:rest-erreur}). \code{djangoFetch()} transforme cette réponse en \code{ApiError}, et la Server Action renvoie \code{details.end_date} au formulaire, qui l'affiche sous le champ \og{}Date de fin\fg{}.
+
+\begin{lstlisting}[language=json,caption={\texttt{POST /api/trips/} avec une date de fin avant la date de début (réponse 400).},label={lst:rest-erreur}]
+{
+  "error": {
+    "code": "validation_error",
+    "message": "Les données envoyées sont invalides.",
+    "details": {
+      "end_date": ["La date de fin doit être postérieure ou égale à la date de début."]
+    }
+  }
+}
+\end{lstlisting}
+
+\subsection{Exemple GraphQL}
+
+La page d'une destination envoie la query \code{DestinationPage}, avec l'identifiant en variable (extrait~\ref{lst:gql-query}). Nos documents utilisent deux fragments, \code{DestinationFields} et \code{ActivityFields}, que les mutations réutilisent. Après une mutation, la page relit donc les mêmes champs.
+
+\begin{lstlisting}[language=graphql,caption={Query de la page d'une destination (\texttt{lib/api/itinerary.ts}).},label={lst:gql-query}]
+query DestinationPage($id: ID!) {
+  destination(id: $id) {
+    ...DestinationFields          # id, order, city, country, countryCode, dates, coordonnées
+    trip { id title status startDate endDate myRole }
+    activities { ...ActivityFields }   # id, name, description, category, date, startTime, cost
+  }
+}
+# Variables : {"id": "51"}
+\end{lstlisting}
+
+\begin{lstlisting}[language=json,caption={Réponse de Django (HTTP 200, abrégée).},label={lst:gql-reponse}]
+{"data": {"destination": {
+  "id": "51", "city": "Paris", "countryCode": "FR",
+  "arrivalDate": "2026-11-20", "departureDate": "2026-11-27",
+  "trip": {"id": "62", "title": "Automne à Paris", "myRole": "EDITOR"},
+  "activities": [
+    {"id": "136", "name": "Musée du Louvre", "category": "CULTURE", "date": "2026-11-21", "cost": "22.00"},
+    {"id": "137", "name": "Montée à la tour Eiffel", "category": "SIGHTSEEING", "date": "2026-11-22", "cost": "29.40"}
+  ]
+}}}
+\end{lstlisting}
+
+On remarque les différences avec REST. Les identifiants sont des chaînes, les énumérations sont en majuscules et les champs sont en \emph{camelCase}. \code{lib/api/mappers.ts} les ramène au format de REST quand une même fonction de l'interface sert aux deux, par exemple pour le rôle (\code{EDITOR} devient \code{editor}).
+
+\subsection{Les erreurs GraphQL}
+
+GraphQL ne signale pas ses erreurs de la même façon que REST, et c'est le piège principal. Une erreur d'un resolver revient avec le statut HTTP 200. L'extrait~\ref{lst:gql-erreur} montre une mutation \code{createActivity} avec une date hors du séjour. Django répond 200, avec \code{data.createActivity} à \code{null} et le détail dans \code{errors[0].extensions}.
+
+\begin{lstlisting}[language=json,caption={Mutation \texttt{createActivity} refusée par Django (HTTP 200).},label={lst:gql-erreur}]
+{
+  "errors": [{
+    "message": "Les données envoyées sont invalides.",
+    "path": ["createActivity"],
+    "extensions": {
+      "code": "validation_error",
+      "details": {"date": ["La date de l'activité doit être comprise dans le séjour à Paris (2026-11-20 au 2026-11-27)."]}
+    }
+  }],
+  "data": {"createActivity": null}
+}
+\end{lstlisting}
+
+\code{gqlFetch()} lève donc une \code{ApiError} dès que \code{errors} n'est pas vide, même avec un statut 200 et un \code{data} en partie rempli. Le code vient de \code{errors[0].extensions.code}. Deux autres cas existent. Un jeton invalide revient en 401 et un excès de requêtes en 429, avec un code mais sans \code{data}. Une erreur de syntaxe ou une variable mal typée revient en 400, sans code. Nous lui donnons alors le code \code{invalid_query}. Pour une erreur de resolver, le statut de l'\code{ApiError} vaut 200. Le reste du front-end teste donc toujours \code{error.code}, jamais le statut seul.
+
+\subsection{Une seule couche d'accès}
+
+\code{djangoFetch()} et \code{gqlFetch()} partagent tout le reste. Elles ajoutent le jeton lu dans le cookie, un \code{X-Request-ID} et un délai de 15~secondes. Elles transforment aussi une panne réseau en \code{network_error} et un délai dépassé en \code{timeout}. Quand Render dort, la première requête peut attendre près d'une minute. L'utilisateur voit alors \og{}Le serveur se réveille, réessayez dans un instant\fg{}, au lieu d'une page qui tourne sans fin. Les messages pour l'utilisateur viennent de \code{toUserMessage()} (section~\ref{sec:validation}).

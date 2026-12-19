@@ -1,0 +1,37 @@
+%========================================================================================
+\section{Introduction}
+\label{sec:introduction}
+%========================================================================================
+
+\subsection{Contexte}
+
+TravelHub est une plateforme qui sert à planifier des voyages à plusieurs. Un utilisateur crée un voyage, le découpe en destinations et prévoit des activités à chaque étape. Il peut partager son voyage avec d'autres utilisateurs, qui deviennent éditeurs ou lecteurs. Pour chaque destination, l'application affiche la météo du séjour et une fiche sur le pays.
+
+Au premier travail pratique, nous avons livré le back-end. C'est une API Django avec une partie REST et une partie GraphQL, une authentification par jetons JWT et deux services externes, Open-Meteo et Countries. Cette version porte l'étiquette \code{v1.0} dans le dépôt.
+
+Ce rapport présente le deuxième travail pratique. Nous y avons construit l'interface Web de TravelHub avec Next.js~\cite{nextjs}, branchée sur le back-end du TP1, puis nous avons mis toute l'application en ligne. Le front-end est dans le dossier \code{frontend/} du même dépôt. La version publique est sur \url{https://travelhub-uqar.vercel.app}, et l'API sur \url{https://travelhub-uqar-api.onrender.com}.
+
+\subsection{Objectifs}
+
+Le cahier des charges du TP2 (\code{docs/plan-tp2.md}) découpe l'énoncé en neuf objectifs. Nous voulions :
+\begin{itemize}
+  \item une interface moderne qui reste utilisable de 360 à 1440 pixels de large ;
+  \item le CRUD complet des voyages par l'API REST ;
+  \item les destinations et les activités par l'API GraphQL, avec au moins une query et une mutation ;
+  \item la météo et la fiche pays sur la page d'une destination, servies par notre API ;
+  \item une connexion sûre, avec des routes protégées et un jeton expiré qui se renouvelle sans que l'utilisateur le voie ;
+  \item l'ajout d'une image de couverture, gardée dans Supabase Storage ;
+  \item au moins cinq tests Vitest et un build de production sans erreur ;
+  \item un front-end sur Vercel qui parle au back-end public ;
+  \item ce rapport et une vidéo de démonstration de la version en ligne.
+\end{itemize}
+
+\subsection{Périmètre}
+
+Le TP2 ne réécrit pas le back-end. Django reste la source de vérité. Il garde les règles métier, les permissions et la validation, et c'est le seul à parler à PostgreSQL, à Open-Meteo et à Countries. Nous lui avons seulement ajouté quelques champs et réglages dont l'interface avait besoin (section~\ref{sec:corrections}).
+
+Le paiement, la réservation, le temps réel et une application mobile restent hors du sujet. L'authentification reste celle de Django, et Supabase ne sert qu'aux images. Une fois les exigences terminées, nous avons ajouté quelques éléments en bonus. Il s'agit du streaming avec \code{Suspense}, des tests de bout en bout avec Playwright, d'une image Docker du front-end, d'une référence d'erreur reliée aux journaux et de sauvegardes de la base de production. Nous n'avons fait ni mode sombre, ni mises à jour optimistes, ni gestion des participants dans l'interface.
+
+\subsection{Organisation du rapport}
+
+La section~\ref{sec:environnement} donne les versions retenues et les écarts avec celles du plan. Les sections~\ref{sec:architecture} à~\ref{sec:routage} décrivent l'architecture, le projet Next.js et le routage. Les sections~\ref{sec:composants} et~\ref{sec:rendu} expliquent le choix entre Server et Client Components, puis la stratégie de rendu de chaque page. La section~\ref{sec:api} montre ce qui passe par REST et ce qui passe par GraphQL. Les sections~\ref{sec:auth} à~\ref{sec:supabase} traitent de l'authentification, de la validation et des images. Viennent ensuite les tests (section~\ref{sec:tests}), le déploiement (section~\ref{sec:deploiement}), les corrections du back-end (section~\ref{sec:corrections}) et notre façon de travailler (section~\ref{sec:collaboration}). La section~\ref{sec:conclusion} conclut le rapport.

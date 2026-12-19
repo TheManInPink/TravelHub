@@ -708,7 +708,7 @@ apps/accounts/     utilisateur personnalisé, authentification
 apps/trips/        voyages et participants
 apps/itinerary/    destinations et activités
 apps/integrations/ services Open-Meteo et Countries GraphQL
-scripts/           sauvegarde et restauration (backup.ps1, restore.ps1)
+scripts/           sauvegarde et restauration (backup.ps1, restore.ps1), production, compilation du rapport (build-report.ps1)
 scripts/db/        création du rôle et de la base PostgreSQL
 logs/              journaux JSON rotatifs (ignoré par Git)
 backups/           archives pg_dump (ignoré par Git)
@@ -716,6 +716,7 @@ backups/           archives pg_dump (ignoré par Git)
 postman/           collection Postman v2.1 et environnement local
 frontend/          front-end Next.js du TP2 (src/, tests/ pour Vitest, e2e/ pour Playwright, .env.example)
 package.json       raccourcis npm test et npm run build vers frontend/
+Modele_de_Rapport_LaTex/  rapports LaTeX du TP1 (sections/) et du TP2 (sections-tp2/), Dockerfile de l'image TeX (docker/)
 ```
 
 ## Sécurité (OWASP API Security Top 10, 2023)
@@ -808,3 +809,18 @@ En ligne de commande, avec Postman CLI ou Newman :
 postman collection run postman/TravelHub.postman_collection.json -e postman/TravelHub.postman_environment.json
 npx newman run postman/TravelHub.postman_collection.json -e postman/TravelHub.postman_environment.json
 ```
+
+## Rapport LaTeX
+
+Les rapports sont dans `Modele_de_Rapport_LaTex/`. `report_v1.0.tex` décrit le back-end remis au TP1 (sections dans `sections/`), et `report_tp2.tex` le front-end du TP2 (sections dans `sections-tp2/`). Les deux partagent la mise en page du modèle (`includes.tex`, `titlepage.tex`) et nos macros (`ajouts.tex`). Les captures d'écran sont dans `figures/`, et `figures/LISEZMOI.txt` dit où chacune est utilisée. Si une capture manque, le PDF affiche un cadre avec le nom du fichier attendu.
+
+Nos postes n'ont pas de distribution TeX. Nous compilons donc avec Docker Desktop, depuis la racine du dépôt :
+
+```powershell
+.\scripts\build-report.ps1                       # report_tp2.tex
+.\scripts\build-report.ps1 -Report report_v1.0   # rapport du TP1
+```
+
+Le script construit l'image `travelhub-tex:latest` si elle n'existe pas encore (`Modele_de_Rapport_LaTex/docker/Dockerfile`, TeX Live « medium » et les paquets du modèle). La première fois, il télécharge environ 4 Go. Il copie ensuite le dossier du rapport dans le dossier temporaire de Windows, lance `latexmk` dans le conteneur et recopie seulement le PDF. Les fichiers `.aux`, `.bbl` et `.log` restent donc hors du dépôt. Il affiche enfin le nombre de pages, les lignes trop longues, les captures qui manquent, et il échoue si un renvoi ou une citation n'a pas de cible.
+
+Sans Docker, on peut compiler sur Overleaf. On envoie le dossier `Modele_de_Rapport_LaTex/` en archive zip (*New Project > Upload Project*), puis on choisit `report_tp2.tex` comme document principal et pdfLaTeX comme compilateur, dans *Menu*.

@@ -1,0 +1,55 @@
+%========================================================================================
+\section{Collaboration}
+\label{sec:collaboration}
+%========================================================================================
+
+\subsection{Méthode de travail}
+
+Nous avons d'abord écrit un cahier des charges et une feuille de route (\code{docs/plan-tp2.md}). Ce document découpe le TP2 en quatorze étapes, chacune avec ses exigences et son critère \og{}terminé quand\fg{}. Nous avons suivi ces étapes dans l'ordre, en mettant l'application en ligne dès la sixième. Chaque étape était elle-même découpée en trois à six sous-étapes. Chacune compilait et passait ses tests, et elle faisait l'objet d'un commit.
+
+\subsection{Branches, commits et pull requests}
+
+Chaque étape a eu sa branche, nommée selon son domaine : \code{backend/...}, \code{frontend/...}, \code{infra/...} ou \code{docs/...}. Par exemple, \code{frontend/voyages} pour le CRUD des voyages et \code{infra/production} pour l'exploitation. Les messages de commit sont en français et disent ce qui change, par exemple \og{}auth : 401 no\_active\_account au lieu d'une erreur 500 au rafraîchissement du jeton d'un compte supprimé\fg{}. Entre l'étiquette \code{v1.0} et la fin de l'étape~13, le dépôt compte 94 commits hors fusions, dont 4 de Dependabot.
+
+Chaque branche est arrivée dans \code{master} par une pull request (tableau~\ref{tab:pr} et figure~\ref{fig:pr}). La branche \code{master} est protégée. Une pull request ne peut être fusionnée que si les tâches \og{}Lint et tests\fg{} et \og{}Front-end\fg{} de la CI sont vertes. Nous fusionnons avec un commit de fusion, pour garder chaque commit visible dans l'historique. Les branches restent sur GitHub après la fusion.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Pull requests fusionnées pendant le TP2.}
+  \label{tab:pr}
+  \begin{tabularx}{\linewidth}{@{}l l X@{}}
+    \toprule
+    \textbf{Étape} & \textbf{Branche} & \textbf{Pull requests} \\
+    \midrule
+    Plan du TP2 & \code{docs/plan-tp2} & \#6 \\
+    1. Compléments du back-end & \code{backend/tp2-ajustements} & \#7, puis \#11 (corrections de la relecture) \\
+    2. Socle Next.js et CI & \code{frontend/socle} & \#12, puis \#14 (ESLint 10, TypeScript 7) \\
+    3. Accès aux données & \code{frontend/acces-donnees} & \#15 \\
+    5. Mise en page & \code{frontend/layout} & \#19 \\
+    4. Authentification & \code{frontend/auth} & \#20 \\
+    6. Déploiement & \code{infra/deploiement} & \#21, \#22, \#23, \#24, \#26 \\
+    7. Tableau de bord & \code{frontend/dashboard} & \#25 \\
+    8. Voyages (REST) & \code{frontend/voyages} & \#27 \\
+    9. Itinéraire (GraphQL) & \code{frontend/itineraire} & \#28 \\
+    10. Météo et pays & \code{frontend/enrichissement} & \#29 \\
+    11. Images & \code{frontend/images} & \#30 \\
+    12. Tests & \code{frontend/tests} & \#31, \#32 (Playwright, Prettier) \\
+    13. Production & \code{infra/production} & \#33 \\
+    14. Rapport & \code{docs/rapport-tp2} & pull request de ce rapport \\
+    \midrule
+    Hors étapes & divers & \#16 (VS Code), \#17 et \#18 (Django 6.1, puis retour à 5.2) \\
+    Dependabot & \code{dependabot/...} & \#5, \#8, \#9, \#10, \#36 (Django 5.2.20) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\capture{pull-requests.png}{Pull requests fusionnées du dépôt sur GitHub.}{fig:pr}
+
+Le plan contient une grille de relecture. Elle vérifie le respect des règles du projet, les \code{"use client"} inutiles, les secrets, les types \code{any}, la gestion des erreurs et les tests manquants. La relecture de l'étape~1 avec cette grille a par exemple trouvé deux problèmes. \code{cover_image_url} acceptait une adresse avec un \code{@}, qui peut tromper la vérification de l'hôte, et une valeur mal écrite de \code{SUPABASE_STORAGE_HOST} n'était pas signalée. Ils ont été corrigés dans la pull request \#11.
+
+Une étape a parfois demandé plusieurs pull requests. Deux fois, une pull request a été fusionnée alors que nous poussions encore des corrections sur sa branche. Ces corrections sont donc arrivées dans une pull request de suite (\#14 et \#32). Depuis, nous vérifions l'état d'une pull request avant d'y pousser un commit.
+
+\subsection{Outils}
+
+Nous avons travaillé avec VS Code, PowerShell et Git sous Windows 11. Le dépôt est public sur GitHub. Les tableaux de bord de Vercel, Render, Neon et Supabase servaient au déploiement, avec leurs outils en ligne de commande quand c'était plus sûr, par exemple pour lister les variables de Vercel sans afficher leurs valeurs. Nous nous sommes aussi aidés d'un assistant de code, Claude Code, à partir des prompts du plan. Les commits concernés le mentionnent (ligne \code{Co-Authored-By}). Chaque changement a passé les tests et la CI avant d'être fusionné, et les pages ont été vérifiées dans le navigateur.
