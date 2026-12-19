@@ -37,7 +37,7 @@ Le tableau~\ref{tab:versions-front} donne les versions installées dans \code{fr
   \end{tabularx}
 \end{table}
 
-Le back-end garde la pile du TP1, mise à jour par Dependabot : Python 3.14, Django 5.2.19 LTS~\cite{django}, Django REST Framework 3.18.3, SimpleJWT 5.5.1~\cite{simplejwt}, Graphene-Django 3.2.3, Gunicorn 27.0.1 et PostgreSQL 18.
+Le back-end garde la pile du TP1, mise à jour par Dependabot : Python 3.14, Django 5.2.20 LTS~\cite{django}, Django REST Framework 3.18.3, SimpleJWT 5.5.1~\cite{simplejwt}, Graphene-Django 3.2.3, Gunicorn 27.0.1 et PostgreSQL 18.
 
 Nous avons travaillé sous Windows 11, avec VS Code et PowerShell. Le projet a été créé en ligne de commande avec \code{create-next-app} (options \code{--ts}, \code{--tailwind}, \code{--app}, \code{--src-dir} et \code{--no-cache-components}), puis avec \code{shadcn init -b radix}.
 
@@ -47,7 +47,7 @@ Notre plan prévoyait TypeScript 5.9. Nous avons finalement pris TypeScript 7.0,
 
 Nous avons aussi gardé ESLint 10, alors que \code{eslint-config-next} s'arrête à ESLint~9. Notre \code{eslint.config.mjs} assemble donc lui-même le module de Next.js, les règles des hooks React, \code{typescript-eslint} et les règles d'accessibilité.
 
-Côté back-end, Dependabot a proposé Django 6.1 le 22 novembre 2026. Nous l'avons essayé, puis nous sommes revenus à Django 5.2.19 LTS le soir même. Django 6.1 n'est pas une version LTS, et SimpleJWT, Graphene-Django et drf-spectacular ne déclarent pas encore le supporter.
+Côté back-end, Dependabot a proposé Django 6.1 le 22 novembre 2026. Nous l'avons essayé, puis nous sommes revenus à Django 5.2 LTS le soir même. Django 6.1 n'est pas une version LTS, et SimpleJWT, Graphene-Django et drf-spectacular ne déclarent pas encore le supporter. Dependabot nous a ensuite proposé Django 5.2.20, qui corrige plusieurs failles de sécurité, dont une injection SQL. Nous l'avons pris le 19 décembre 2026, avant la remise.
 
 \subsection{Nouveautés de Next.js 16 que nous avons suivies}
 

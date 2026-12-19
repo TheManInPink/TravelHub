@@ -184,7 +184,7 @@ Le navigateur n'appelle que Vercel. Next.js appelle Django avec le JWT lu dans l
 | Supabase JS | `@supabase/supabase-js` 2.x | Envoi des images côté serveur avec la clé `sb_secret_…` |
 | Tests | Vitest 5.1, React Testing Library 16, user-event 14, jest-dom 7, MSW 3, jsdom 31 | Pile décrite par le guide Vitest de Next.js, plus MSW pour simuler l'API |
 | Playwright (facultatif) | 1.65 | Seul moyen de tester les Server Components asynchrones |
-| Back-end | Django 5.2.19 LTS, DRF 3.18.3, SimpleJWT 5.5.1, Graphene-Django 3.2.3, Gunicorn 27, PostgreSQL 18 | Stack du TP1. Le 22 novembre 2026, nous avons essayé Django 6.1 (PR Dependabot #9), puis nous sommes revenus à 5.2 LTS. C'est la seule version que SimpleJWT, Graphene-Django, django-cors-headers et drf-spectacular déclarent toutes, et elle est suivie jusqu'en avril 2028. Django 6.1 n'est pas une LTS. Dependabot ignore donc les versions majeures de Django |
+| Back-end | Django 5.2.20 LTS, DRF 3.18.3, SimpleJWT 5.5.1, Graphene-Django 3.2.3, Gunicorn 27, PostgreSQL 18 | Stack du TP1. Le 22 novembre 2026, nous avons essayé Django 6.1 (PR Dependabot #9), puis nous sommes revenus à 5.2 LTS. C'est la seule version que SimpleJWT, Graphene-Django, django-cors-headers et drf-spectacular déclarent toutes, et elle est suivie jusqu'en avril 2028. Django 6.1 n'est pas une LTS. Dependabot ignore donc les versions majeures de Django |
 
 ### 5.3 Décisions clés
 

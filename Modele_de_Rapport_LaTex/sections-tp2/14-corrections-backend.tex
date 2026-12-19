@@ -27,7 +27,7 @@ Le back-end du TP1 couvrait déjà presque tout ce dont l'interface avait besoin
   \code{SUPABASE_STORAGE_HOST} vérifié au démarrage & Si on y colle l'adresse complète du projet au lieu de l'hôte seul, toutes les images seraient refusées. Django s'arrête donc au démarrage avec un message clair \\ \addlinespace[3pt]
   Migrations au démarrage du conteneur & Le plan gratuit de Render n'a pas de commande de pré-déploiement. Le \code{CMD} du Dockerfile lance \code{migrate}, puis Gunicorn. Nous avons aussi écrit \code{render.yaml} \\ \addlinespace[3pt]
   Rafraîchissement d'un compte supprimé & Avec SimpleJWT 5.5.1, rafraîchir le jeton d'un compte supprimé (par exemple après \code{seed_demo --reset}) donnait une erreur 500. Notre \code{TokenRefreshRotateSerializer} répond maintenant 401 \code{no_active_account}, comme pour un compte désactivé \\ \addlinespace[3pt]
-  Django 5.2.19 LTS & Dependabot a proposé Django 6.1. Nous l'avons essayé, puis nous sommes revenus à 5.2 LTS (section~\ref{sec:environnement}). Dependabot ignore désormais les versions majeures de Django \\ \addlinespace[3pt]
+  Django 5.2.20 LTS & Dependabot a proposé Django 6.1. Nous l'avons essayé, puis nous sommes revenus à 5.2 LTS (section~\ref{sec:environnement}). Dependabot ignore désormais les versions majeures de Django, mais propose toujours les correctifs de sécurité de la 5.2 \\ \addlinespace[3pt]
   Docker Compose et Postman & Service \code{frontend} dans un profil de \code{docker-compose.yml}. Collection Postman mise à jour avec les nouveaux champs, et environnement de production \\
 \end{longtable}
 \end{small}
