@@ -44,10 +44,16 @@ test.setTimeout(240_000);
 // Render gratuit s'endort après 15 minutes. Sans ce réveil, la première action dépasse le
 // délai de 15 s de djangoFetch (« Le serveur se réveille »), alors que Django finit quand
 // même de traiter la requête : l'inscription créerait le compte sans ouvrir la session.
+//
+// Pendant le réveil, Render fait attendre la requête, ou répond 502 tout de suite. Nous
+// réessayons donc toutes les 5 s, pendant 2 minutes au plus, comme check-production.ps1.
+// toPass réessaie aussi après une erreur réseau, ce que expect.poll ne fait pas.
 test.beforeAll(async ({ request }) => {
   test.setTimeout(150_000);
-  const response = await request.get(`${API_URL}/health/`, { timeout: 120_000 });
-  expect(response.status(), "réveil de l'API").toBe(200);
+  await expect(async () => {
+    const response = await request.get(`${API_URL}/health/`, { timeout: 90_000 });
+    expect(response.status(), "réveil de l'API").toBe(200);
+  }).toPass({ intervals: [5_000], timeout: 120_000 });
 });
 
 test("parcours complet sur les URL publiques", async ({ page }) => {

@@ -311,7 +311,7 @@ Remove-Item Env:E2E_BASE_URL, Env:PLAYWRIGHT_CHANNEL
 
 Avec `E2E_BASE_URL`, Playwright lance seulement ce test et ne démarre pas de serveur. Sans elle, `npm run test:e2e` et la CI lancent toujours `parcours.spec.ts` sur le build local. Le 25 novembre 2026, le parcours a réussi en 26 s. Il laisse un compte `e2e-prod-…`, que `reset-demo.ps1` supprime, et une petite image orpheline sous `trips/<id>/` dans le bucket. Nous avons supprimé les nôtres à la main.
 
-Le premier essai a échoué sur une API endormie. L'inscription a dépassé le délai de 15 s, et l'interface a affiché « Le serveur se réveille, réessayez dans un instant ». C'est le comportement prévu, et c'est pourquoi le test réveille maintenant l'API avant de commencer. Le deuxième essai a montré une course entre deux pages. Après le clic sur le fil d'Ariane, la page de la destination restait affichée un instant, avec son propre bouton « Supprimer ». Le test attend maintenant la page du voyage avant de cliquer.
+Le premier essai a échoué sur une API endormie. L'inscription a dépassé le délai de 15 s, et l'interface a affiché « Le serveur se réveille, réessayez dans un instant ». C'est le comportement prévu, et c'est pourquoi le test réveille maintenant l'API avant de commencer. Pendant le réveil, Render répond parfois 502 tout de suite, au lieu de faire attendre la requête. Le test réessaie donc `/health/` toutes les 5 s, pendant 2 minutes au plus, jusqu'à recevoir un 200. Le deuxième essai a montré une course entre deux pages. Après le clic sur le fil d'Ariane, la page de la destination restait affichée un instant, avec son propre bouton « Supprimer ». Le test attend maintenant la page du voyage avant de cliquer.
 
 ### Données de démonstration en production
 
