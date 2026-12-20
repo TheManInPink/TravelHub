@@ -108,11 +108,14 @@ describe("ImageUploader", () => {
       expect(toast.success).toHaveBeenCalledWith("Image de couverture enregistrée.");
     });
     expect(onSuccess).toHaveBeenCalledTimes(1);
-    // L'aperçu est retiré, et son adresse blob: libérée.
+    // L'aperçu est retiré, et son adresse blob: libérée. React la libère dans le nettoyage
+    // de l'effet, parfois un instant après le toast, donc nous attendons cet appel.
+    await waitFor(() => {
+      expect(revokeObjectURL).toHaveBeenCalledWith(`blob:apercu-${MB}`);
+    });
     expect(
       screen.queryByRole("img", { name: "Aperçu de l'image choisie" }),
     ).not.toBeInTheDocument();
-    expect(revokeObjectURL).toHaveBeenCalledWith(`blob:apercu-${MB}`);
     expect(send()).toBeDisabled();
   });
 
